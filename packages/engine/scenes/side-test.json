@@ -1,0 +1,12 @@
+{
+  "durationSec": 4,
+  "background": {"preset": "giza", "mood": "day"},
+  "block": {"show": false},
+  "cast": [
+    {"ref": "hapi", "x": -80, "ground": 1480, "scale": 0.5, "action": "walk"},
+    {"ref": "merer", "x": 1100, "ground": 1560, "scale": 0.5, "action": "walk", "flip": true, "prop": "papyrus"},
+    {"ref": "ahmose", "x": -300, "ground": 1680, "scale": 0.55, "action": "run"},
+    {"ref": "cheo-thuyen-1", "x": 800, "ground": 1800, "scale": 0.6, "main": true, "prop": "none", "view": "side"}
+  ],
+  "timeline": [{"type": "jump", "start": 0, "end": 4}]
+}

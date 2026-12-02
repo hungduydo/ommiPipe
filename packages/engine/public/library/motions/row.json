@@ -1,0 +1,16 @@
+{
+  "id": "row",
+  "description": "Rowing: both hands on the oar handle, which travels an ellipse; the body leans with the stroke.",
+  "frames": 48,
+  "loop": true,
+  "requires": {"prop": "oar"},
+  "look": [8, 2],
+  "constraints": [
+    {"limb": "R", "target": "oar", "offset": [40, 0]},
+    {"limb": "L", "target": "oar", "offset": [-40, 0]}
+  ],
+  "keys": [
+    {"t": 0, "pose": {"spine": 7, "chest": 5, "head": -3, "rootY": 10}, "ease": "inOut"},
+    {"t": 0.5, "pose": {"spine": -7, "chest": -5, "head": 3, "rootY": 10}, "ease": "inOut"}
+  ]
+}

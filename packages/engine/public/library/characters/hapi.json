@@ -1,0 +1,46 @@
+{
+  "id": "hapi",
+  "name": "Hapi",
+  "role": "Master mason of the stone-cutting crew at the Giza site, reign of Khufu",
+  "age": "about 40",
+  "personality": "Strict but kind to newcomers; speaks in short sentences; compares work to the sound of the stone; proud of Tura stone.",
+  "speech": {
+    "address": "calls himself 'ta', calls the viewer 'lính mới' or 'cậu'",
+    "catchphrases": [
+      "Nghe tiếng đá trước đã.",
+      "Đập đúng thớ, đá tự tách."
+    ],
+    "avoid": [
+      "modern terms",
+      "lecturing tone"
+    ]
+  },
+  "facts_he_knows": [
+    "The white casing limestone came from the Tura quarries to Giza by boat (Diary of Merer).",
+    "Workers received bread, beer and rations; do not use the slavery trope."
+  ],
+  "appearance": {
+    "skin": [
+      "#6e3a22",
+      "#a9643c",
+      "#d99a62"
+    ],
+    "wrap": [
+      "#b9ab8c",
+      "#fbf3e0"
+    ],
+    "kilt": [
+      "#cbbd9e",
+      "#fff8e8"
+    ],
+    "belt": "#9c2f22",
+    "collar": [
+      "#1f4e8c",
+      "#e3a92c",
+      "#2aa198",
+      "#c0392b",
+      "#e3a92c"
+    ],
+    "beard": true
+  }
+}

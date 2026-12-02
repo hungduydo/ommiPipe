@@ -1,0 +1,12 @@
+{
+  "_ghi_chu": "Dữ liệu này là thứ Gemini/Claude cần xuất ra. Template chỉ đọc và render.",
+  "characters": {
+    "chu": {"name": "Chủ shop", "hair": "short", "face": "happy", "skin": "#f1c27d", "hairColor": "#1e293b", "shirt": "#3b82f6", "pants": "#1e293b", "shoe": "#ef4444"},
+    "nv": {"name": "Nhân viên", "hair": "long", "face": "happy", "skin": "#e0ac69", "hairColor": "#5b3a29", "shirt": "#10b981", "pants": "#334155", "shoe": "#f59e0b"}
+  },
+  "lines": [
+    {"speaker": "chu", "face": "cool", "gesture": "wave", "start": 0, "end": 100, "text": "Đêm qua con bot trả lời 300 khách giúp mình đó!"},
+    {"speaker": "nv", "face": "surprised", "gesture": "point", "start": 110, "end": 205, "text": "Ủa… vậy ai báo khách là size M đã hết?"},
+    {"speaker": "chu", "face": "worried", "gesture": "scratch", "start": 215, "end": 300, "text": "Chắc là… không ai cả."}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "nile-boat-day",
+  "description": "On the deck of a stone-carrying boat on the Nile in daylight: sail and mast on the left, a lashed limestone block on the right, far bank drifting past. Room for one lead and two rowers.",
+  "background": {"preset": "boat", "mood": "day"},
+  "block": {"show": false},
+  "camera": {"from": {"zoom": 1.0, "x": 540, "y": 1150}, "to": {"zoom": 1.15, "x": 660, "y": 1180}},
+  "audio": {"ambience": "water.wav"},
+  "slots": {
+    "main": {"x": 790, "ground": 1720, "scale": 0.86},
+    "rower1": {"x": 230, "ground": 1640, "scale": 0.58},
+    "rower2": {"x": 450, "ground": 1650, "scale": 0.56}
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "durationSec": 17.471,
+  "timeline": [
+    {
+      "type": "hammer",
+      "start": 0.0,
+      "end": 9.333
+    },
+    {
+      "type": "idle",
+      "start": 9.333,
+      "end": 9.672,
+      "look": "block"
+    },
+    {
+      "type": "idle",
+      "start": 9.672,
+      "end": 14.757,
+      "look": "block"
+    },
+    {
+      "type": "idle",
+      "start": 14.757,
+      "end": 17.471
+    }
+  ],
+  "narration": [
+    {
+      "start": 0.3,
+      "end": 4.315,
+      "text": "Khối đá này rồi sẽ nằm trên kim tự tháp của vua Khufu."
+    },
+    {
+      "start": 4.715,
+      "end": 9.272,
+      "text": "Nhưng trước hết, Ahmose phải tách được nó ra khỏi vách đá Tura."
+    },
+    {
+      "start": 9.672,
+      "end": 14.357,
+      "text": "Đá vôi Tura trắng và mịn, được chọn để ốp mặt ngoài kim tự tháp."
+    },
+    {
+      "start": 14.757,
+      "end": 16.771,
+      "text": "Mỗi khối nặng hai đến ba tấn."
+    }
+  ],
+  "set": "tura-quarry-dawn",
+  "cast": [
+    {
+      "ref": "ahmose",
+      "slot": "main",
+      "main": true,
+      "prop": "mallet"
+    }
+  ]
+}

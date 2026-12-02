@@ -1,0 +1,48 @@
+{
+ "id": "idle",
+ "description": "Standing and breathing; the base pose under speech and talk gestures.",
+ "frames": 240,
+ "loop": true,
+ "keys": [
+  {
+   "t": 0,
+   "pose": {},
+   "ease": "inOut"
+  },
+  {
+   "t": 0.25,
+   "pose": {
+    "spine": 2,
+    "chest": 1.5,
+    "head": 1.5
+   },
+   "ease": "inOut"
+  },
+  {
+   "t": 0.5,
+   "pose": {
+    "chest": -1
+   },
+   "ease": "inOut"
+  },
+  {
+   "t": 0.75,
+   "pose": {
+    "spine": -2,
+    "chest": -1.5,
+    "head": -1.5
+   },
+   "ease": "inOut"
+  }
+ ],
+ "side": {
+  "add": {
+   "shL": -6,
+   "elL": 20,
+   "wrL": 6,
+   "shR": 16,
+   "elR": -18,
+   "wrR": -26
+  }
+ }
+}

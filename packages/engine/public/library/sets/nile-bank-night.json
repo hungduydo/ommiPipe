@@ -1,0 +1,9 @@
+{
+  "id": "nile-bank-night",
+  "description": "Nile riverbank under the moon: water with moonlight streaks, palms on the far bank, a boat drifting past. Pushes in from a full figure to a close-up of whatever the lead holds.",
+  "background": {"preset": "river", "mood": "night"},
+  "block": {"show": false},
+  "camera": {"from": {"zoom": 1.0, "x": 540, "y": 1150}, "to": {"zoom": 1.9, "x": 480, "y": 1040}},
+  "audio": {"ambience": "water.wav"},
+  "slots": {"main": {"x": 470, "ground": 1760, "scale": 1.0}}
+}

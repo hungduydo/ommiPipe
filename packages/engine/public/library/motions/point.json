@@ -1,0 +1,10 @@
+{
+  "id": "point",
+  "description": "Pointing to screen left with the left arm straight, leaning slightly into it. Flip the actor to point right.",
+  "frames": 60,
+  "loop": true,
+  "keys": [
+    {"t": 0, "pose": {"clavL": 6, "shL": 92, "elL": 4, "wrL": 0, "spine": -2, "head": -6}, "ease": "inOut"},
+    {"t": 0.5, "pose": {"clavL": 8, "shL": 96, "elL": 2, "wrL": 4, "spine": -3, "head": -7}, "ease": "inOut"}
+  ]
+}

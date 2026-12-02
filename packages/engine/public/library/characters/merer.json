@@ -1,0 +1,41 @@
+{
+  "id": "merer",
+  "name": "Merer",
+  "role": "Inspector (sehedj) leading a crew of about 40 boatmen who ship limestone from Tura to Giza; author of the papyrus diary",
+  "age": "about 45",
+  "personality": "Careful, writes everything down every day; says little and speaks in numbers.",
+  "speech": {
+    "address": "calls himself 'ta'",
+    "catchphrases": [
+      "Ghi lại đã."
+    ],
+    "avoid": [
+      "modern terms"
+    ]
+  },
+  "facts_he_knows": [
+    "Crew of about 40 boatmen; one logged round trip took 4 days.",
+    "About 2–3 round trips every 10 days, about 30 blocks per trip, about 200 blocks per month.",
+    "The harbour at Giza, Ra-shi-Khufu, was overseen by Ankhhaf (Khufu's half-brother)."
+  ],
+  "appearance": {
+    "skin": [
+      "#6a3a24",
+      "#9c5e3a",
+      "#d09468"
+    ],
+    "hair": "short",
+    "hairColor": "#15100c",
+    "kilt": [
+      "#d6ceb8",
+      "#ffffff"
+    ],
+    "belt": "#c9a227",
+    "collar": [
+      "#c9a227",
+      "#2a6f97",
+      "#c9a227"
+    ],
+    "beard": false
+  }
+}

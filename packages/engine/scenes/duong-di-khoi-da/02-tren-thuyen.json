@@ -1,0 +1,53 @@
+{
+  "durationSec": 15.999,
+  "timeline": [
+    {
+      "type": "idle",
+      "start": 0.0,
+      "end": 9.847,
+      "look": "left"
+    },
+    {
+      "type": "write",
+      "start": 9.847,
+      "end": 15.999
+    }
+  ],
+  "narration": [
+    {
+      "start": 0.2,
+      "end": 4.281,
+      "text": "Vì vậy, đá được chở bằng thuyền gỗ, xuôi theo sông Nile."
+    },
+    {
+      "start": 4.681,
+      "end": 9.447,
+      "text": "Một đội khoảng bốn mươi người chèo; mỗi chuyến khứ hồi mất chừng bốn ngày."
+    },
+    {
+      "start": 9.847,
+      "end": 15.299,
+      "text": "Cứ mười ngày, họ chạy hai, ba chuyến. Khoảng hai trăm khối đá mỗi tháng."
+    }
+  ],
+  "set": "nile-boat-day",
+  "cast": [
+    {
+      "ref": "cheo-thuyen-1",
+      "slot": "rower1",
+      "action": "row"
+    },
+    {
+      "ref": "cheo-thuyen-2",
+      "slot": "rower2",
+      "action": "row",
+      "phase": 0.5
+    },
+    {
+      "ref": "merer",
+      "slot": "main",
+      "main": true,
+      "prop": "papyrus"
+    }
+  ]
+}

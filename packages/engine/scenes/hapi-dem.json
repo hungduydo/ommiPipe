@@ -1,0 +1,10 @@
+{
+  "durationSec": 8,
+  "character": {"ref": "hapi"},
+  "background": {"mood": "night"},
+  "timeline": [
+    {"type": "say", "start": 0, "end": 3.2, "text": "Ahmose về ngủ rồi. Ta làm nốt khối này.", "gesture": "open"},
+    {"type": "hammer", "start": 3.3, "end": 7.3, "caption": "Đêm yên, tiếng đá nghe rõ hơn."},
+    {"type": "idle", "start": 7.4, "end": 8}
+  ]
+}

@@ -1,0 +1,138 @@
+{
+  "name": "duong-di-khoi-da",
+  "title": "Đường đi của một khối đá",
+  "voice": {
+    "engine": "say",
+    "voice": "Linh",
+    "rate": 165
+  },
+  "gap": 0.4,
+  "leadIn": 0.3,
+  "tail": 2.8,
+  "xfade": 0.5,
+  "endCaption": "Nguồn: Nhật ký Merer (Papyrus Jarf A, B), tìm thấy năm 2013",
+  "shots": [
+    {
+      "id": "mo-da",
+      "set": "tura-quarry-dawn",
+      "note": "Close-up of the strike, pull back to Ahmose at the cliff face",
+      "cast": [
+        {
+          "ref": "ahmose",
+          "slot": "main",
+          "main": true,
+          "prop": "mallet"
+        }
+      ],
+      "beats": [
+        {
+          "action": "hammer",
+          "text": "Khối đá này rồi sẽ nằm trên kim tự tháp của vua Khufu.",
+          "speak": "Khối đá này rồi sẽ nằm trên kim tự tháp của vua Khu phu."
+        },
+        {
+          "action": "hammer",
+          "text": "Nhưng trước hết, Ahmose phải tách được nó ra khỏi vách đá Tura.",
+          "speak": "Nhưng trước hết, A mốt phải tách được nó ra khỏi vách đá Tu ra."
+        },
+        {
+          "action": "idle",
+          "look": "block",
+          "text": "Đá vôi Tura trắng và mịn, được chọn để ốp mặt ngoài kim tự tháp.",
+          "speak": "Đá vôi Tu ra trắng và mịn, được chọn để ốp mặt ngoài kim tự tháp."
+        },
+        {
+          "action": "idle",
+          "text": "Mỗi khối nặng hai đến ba tấn."
+        }
+      ]
+    },
+    {
+      "id": "tren-thuyen",
+      "set": "nile-boat-day",
+      "note": "On deck: two rowers rowing, inspector Merer holding the papyrus; Ahmose is not here",
+      "cast": [
+        {
+          "ref": "cheo-thuyen-1",
+          "slot": "rower1",
+          "action": "row"
+        },
+        {
+          "ref": "cheo-thuyen-2",
+          "slot": "rower2",
+          "action": "row",
+          "phase": 0.5
+        },
+        {
+          "ref": "merer",
+          "slot": "main",
+          "main": true,
+          "prop": "papyrus"
+        }
+      ],
+      "beats": [
+        {
+          "action": "idle",
+          "look": "left",
+          "text": "Vì vậy, đá được chở bằng thuyền gỗ, xuôi theo sông Nile.",
+          "speak": "Vì vậy, đá được chở bằng thuyền gỗ, xuôi theo sông Nin."
+        },
+        {
+          "action": "idle",
+          "look": "left",
+          "text": "Một đội khoảng bốn mươi người chèo; mỗi chuyến khứ hồi mất chừng bốn ngày."
+        },
+        {
+          "action": "write",
+          "text": "Cứ mười ngày, họ chạy hai, ba chuyến. Khoảng hai trăm khối đá mỗi tháng."
+        }
+      ]
+    },
+    {
+      "id": "dem-ben-song",
+      "set": "nile-bank-night",
+      "note": "Night on the riverbank: Merer alone writing under the moon; the camera pushes into the papyrus",
+      "cast": [
+        {
+          "ref": "merer",
+          "slot": "main",
+          "main": true,
+          "prop": "papyrus"
+        }
+      ],
+      "beats": [
+        {
+          "action": "idle",
+          "text": "Nhưng làm sao ta biết chính xác những con số này?"
+        },
+        {
+          "action": "write",
+          "text": "Vì người chỉ huy đội thuyền, thanh tra Merer, đã ghi nhật ký trên giấy cói.",
+          "speak": "Vì người chỉ huy đội thuyền, thanh tra Mê rơ, đã ghi nhật ký trên giấy cói."
+        },
+        {
+          "action": "write",
+          "text": "Năm 2013, các nhà khảo cổ tìm thấy nhật ký ấy ở Wadi al-Jarf, bên bờ Biển Đỏ.",
+          "speak": "Năm hai nghìn không trăm mười ba, các nhà khảo cổ tìm thấy nhật ký ấy ở Oa đi an Gia phơ, bên bờ Biển Đỏ."
+        },
+        {
+          "action": "write",
+          "text": "Đó là những cuộn giấy cói có chữ cổ nhất mà ta từng biết."
+        }
+      ]
+    },
+    {
+      "id": "toan-canh-giza",
+      "set": "giza-wide-sunset",
+      "note": "Wide shot of the pyramid under construction, no close-up character; the camera pulls back",
+      "cast": [],
+      "beats": [
+        {
+          "action": "idle",
+          "text": "Và kim tự tháp khi ấy có một cái tên: Chân trời của Khufu.",
+          "speak": "Và kim tự tháp khi ấy có một cái tên: Chân trời của Khu phu."
+        }
+      ]
+    }
+  ]
+}

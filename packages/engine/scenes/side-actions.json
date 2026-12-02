@@ -1,0 +1,15 @@
+{
+  "durationSec": 6,
+  "background": {"preset": "giza", "mood": "sunset"},
+  "cast": [
+    {"ref": "merer", "x": 120, "ground": 1560, "scale": 0.5, "action": "write", "prop": "papyrus", "view": "side"},
+    {"ref": "cheo-thuyen-1", "x": 340, "ground": 1580, "scale": 0.5, "action": "row", "view": "side"},
+    {"ref": "cheo-thuyen-2", "x": 980, "ground": 1560, "scale": 0.5, "action": "wave", "view": "side", "flip": true},
+    {"ref": "hapi", "x": 430, "main": true}
+  ],
+  "timeline": [
+    {"type": "hammer", "start": 0, "end": 2.66, "view": "side"},
+    {"type": "say", "start": 2.66, "end": 4.4, "text": "Nghe tiếng đá trước đã.", "view": "side"},
+    {"type": "say", "start": 4.4, "end": 6, "text": "Giờ thì nhìn ta đây."}
+  ]
+}

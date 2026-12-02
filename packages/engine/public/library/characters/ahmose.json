@@ -1,0 +1,39 @@
+{
+  "id": "ahmose",
+  "name": "Ahmose",
+  "role": "Young apprentice mason under Hapi",
+  "age": "about 19",
+  "personality": "Eager, asks a lot of questions, likes working late; sometimes rushes and strikes off the grain.",
+  "speech": {
+    "address": "calls himself 'tôi', calls Hapi 'thầy Hapi'",
+    "catchphrases": [
+      "Để tôi thử nhát nữa!"
+    ],
+    "avoid": [
+      "modern terms"
+    ]
+  },
+  "appearance": {
+    "skin": [
+      "#5a2e1a",
+      "#8f5232",
+      "#c98a58"
+    ],
+    "wrap": [
+      "#1c2563",
+      "#3f51a8"
+    ],
+    "kilt": [
+      "#b8b49a",
+      "#f4f1e4"
+    ],
+    "belt": "#1f4e8c",
+    "collar": [
+      "#e3a92c",
+      "#2aa198",
+      "#e3a92c",
+      "#2aa198"
+    ],
+    "beard": false
+  }
+}

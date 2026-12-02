@@ -1,0 +1,10 @@
+{
+  "id": "wave",
+  "description": "Waving hello with the left hand raised (the right hand keeps any held prop).",
+  "frames": 24,
+  "loop": true,
+  "keys": [
+    {"t": 0, "pose": {"clavL": 12, "shL": 150, "elL": 28, "wrL": 10, "head": 4}, "ease": "inOut"},
+    {"t": 0.5, "pose": {"clavL": 12, "shL": 150, "elL": -12, "wrL": -10, "head": 2}, "ease": "inOut"}
+  ]
+}

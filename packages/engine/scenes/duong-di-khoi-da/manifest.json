@@ -1,0 +1,121 @@
+{
+  "name": "duong-di-khoi-da",
+  "total": 62.185,
+  "xfade": 0.5,
+  "shots": [
+    {
+      "file": "01-mo-da",
+      "start": 0.0,
+      "end": 16.971,
+      "length": 17.471,
+      "set": "tura-quarry-dawn",
+      "preset": "quarry",
+      "mood": "dawn",
+      "note": "Cận cảnh nhát đục rồi lùi ra thấy Ahmose giữa vách đá"
+    },
+    {
+      "file": "02-tren-thuyen",
+      "start": 16.971,
+      "end": 32.47,
+      "length": 15.999,
+      "set": "nile-boat-day",
+      "preset": "boat",
+      "mood": "day",
+      "note": "Trên boong thuyền: hai người chèo, thanh tra Merer cầm cuộn giấy cói; không có Ahmose"
+    },
+    {
+      "file": "03-dem-ben-song",
+      "start": 32.47,
+      "end": 54.5,
+      "length": 22.53,
+      "set": "nile-bank-night",
+      "preset": "river",
+      "mood": "night",
+      "note": "Đêm trên bờ sông: Merer một mình ghi chép dưới trăng, máy quay đẩy dần vào cuộn giấy cói"
+    },
+    {
+      "file": "04-toan-canh-giza",
+      "start": 54.5,
+      "end": 62.185,
+      "length": 7.685,
+      "set": "giza-wide-sunset",
+      "preset": "giza-wide",
+      "mood": "sunset",
+      "note": "Toàn cảnh kim tự tháp đang xây, không có nhân vật cận cảnh; máy quay lùi ra"
+    }
+  ],
+  "narration": [
+    {
+      "start": 0.3,
+      "end": 4.315,
+      "text": "Khối đá này rồi sẽ nằm trên kim tự tháp của vua Khufu.",
+      "audio": "vo/duong-di-khoi-da-01.wav"
+    },
+    {
+      "start": 4.715,
+      "end": 9.272,
+      "text": "Nhưng trước hết, Ahmose phải tách được nó ra khỏi vách đá Tura.",
+      "audio": "vo/duong-di-khoi-da-02.wav"
+    },
+    {
+      "start": 9.672,
+      "end": 14.357,
+      "text": "Đá vôi Tura trắng và mịn, được chọn để ốp mặt ngoài kim tự tháp.",
+      "audio": "vo/duong-di-khoi-da-03.wav"
+    },
+    {
+      "start": 14.757,
+      "end": 16.771,
+      "text": "Mỗi khối nặng hai đến ba tấn.",
+      "audio": "vo/duong-di-khoi-da-04.wav"
+    },
+    {
+      "start": 17.171,
+      "end": 21.252,
+      "text": "Vì vậy, đá được chở bằng thuyền gỗ, xuôi theo sông Nile.",
+      "audio": "vo/duong-di-khoi-da-05.wav"
+    },
+    {
+      "start": 21.652,
+      "end": 26.418,
+      "text": "Một đội khoảng bốn mươi người chèo; mỗi chuyến khứ hồi mất chừng bốn ngày.",
+      "audio": "vo/duong-di-khoi-da-06.wav"
+    },
+    {
+      "start": 26.818,
+      "end": 32.27,
+      "text": "Cứ mười ngày, họ chạy hai, ba chuyến. Khoảng hai trăm khối đá mỗi tháng.",
+      "audio": "vo/duong-di-khoi-da-07.wav"
+    },
+    {
+      "start": 32.67,
+      "end": 35.938,
+      "text": "Nhưng làm sao ta biết chính xác những con số này?",
+      "audio": "vo/duong-di-khoi-da-08.wav"
+    },
+    {
+      "start": 36.338,
+      "end": 41.812,
+      "text": "Vì người chỉ huy đội thuyền, thanh tra Merer, đã ghi nhật ký trên giấy cói.",
+      "audio": "vo/duong-di-khoi-da-09.wav"
+    },
+    {
+      "start": 42.212,
+      "end": 49.97,
+      "text": "Năm 2013, các nhà khảo cổ tìm thấy nhật ký ấy ở Wadi al-Jarf, bên bờ Biển Đỏ.",
+      "audio": "vo/duong-di-khoi-da-10.wav"
+    },
+    {
+      "start": 50.37,
+      "end": 54.3,
+      "text": "Đó là những cuộn giấy cói có chữ cổ nhất mà ta từng biết.",
+      "audio": "vo/duong-di-khoi-da-11.wav"
+    },
+    {
+      "start": 54.7,
+      "end": 59.385,
+      "text": "Và kim tự tháp khi ấy có một cái tên: Chân trời của Khufu.",
+      "audio": "vo/duong-di-khoi-da-12.wav"
+    }
+  ]
+}

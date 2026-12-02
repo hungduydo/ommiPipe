@@ -1,0 +1,29 @@
+{
+  "durationSec": 9,
+  "character": {
+    "ref": "ahmose"
+  },
+  "background": {
+    "mood": "night"
+  },
+  "timeline": [
+    {
+      "type": "say",
+      "start": 0,
+      "end": 3.4,
+      "text": "Trăng sáng thế này, làm thêm vài nhát nữa.",
+      "gesture": "side"
+    },
+    {
+      "type": "hammer",
+      "start": 3.5,
+      "end": 7.5,
+      "caption": "Nghe tiếng đá là biết nó có chịu tách hay không."
+    },
+    {
+      "type": "idle",
+      "start": 7.6,
+      "end": 9
+    }
+  ]
+}
