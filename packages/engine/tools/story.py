@@ -36,7 +36,7 @@ def tts(text, out_wav, voice):
     with tempfile.TemporaryDirectory() as d:
         aiff = os.path.join(d, 'a.aiff')
         run(['say', '-v', voice.get('voice', 'Linh'), '-r', str(voice.get('rate', 165)), '-o', aiff, text])
-        run(['ffmpeg', '-loglevel', 'error', '-y', '-i', aiff, '-ar', '44100', '-ac', '1', out_wav])
+        run(['ffmpeg', '-loglevel', 'error', '-y', '-i', aiff, '-ar', '48000', '-ac', '1', out_wav])
 
 
 def motion_frames(motion_id):
@@ -236,7 +236,8 @@ def render(story_path, jobs=2, force=False):
     venc = ['-c:v', 'h264_videotoolbox', '-b:v', '6M'] if hw else ['-c:v', 'libx264', '-crf', '20']
     t1 = time.time()
     run(['ffmpeg', '-loglevel', 'error', '-y', *inputs, '-filter_complex', ';'.join(fc), '-map', v_prev, '-map', '[aout]',
-         *venc, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-t', str(man['total']), out])
+         *venc, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000',
+         '-movflags', '+faststart', '-t', str(man['total']), out])
     print(f'→ {out}: {duration(out):.1f}s · scenes rendered in {t_render:.1f}s ({len(todo)}/{len(parts)}) · joined in {time.time() - t1:.1f}s')
 
 
