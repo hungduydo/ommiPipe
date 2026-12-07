@@ -91,7 +91,7 @@ docker-compose.yml  local stack
 not the merge commit of a merged pull request with all eight checks green. `.github/workflows/engine.yml` adds the
 `engine` check: it runs the engine's `npm ci && npm run test:fast` when `packages/engine/` changed, and reports
 success at once when it did not. Actions are pinned to commit SHAs and
-Dependabot proposes updates weekly. The owner's one-time GitHub settings are in [docs/runbook.md](docs/runbook.md) §0.
+Dependabot proposes updates weekly. The owner's optional GitHub settings (deferred, D48) are in [docs/runbook.md](docs/runbook.md) §0.
 
 ## Backups
 

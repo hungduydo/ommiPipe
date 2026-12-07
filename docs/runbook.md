@@ -2,15 +2,18 @@
 
 Skeleton from nuoikenh#72 (deployment.md §7). Each entry is: how you notice it, what to check, what to do, and
 who to tell. Entries marked *(skeleton)* get their concrete commands when the feature they cover is built; the
-card that fills them in is named. Restore (§6) and the owner's first-push settings (§0) are complete now.
+card that fills them in is named. Restore (§6) is complete now; §0 lists the owner's optional GitHub settings.
 
 Everyone on call: the TL and the dev on duty. Alerts go to the TL/dev Telegram group. Anything public, or any
 change to a channel's review switch, goes to the owner.
 
-## 0. First push: owner settings
+## 0. GitHub settings (optional, deferred by the owner)
 
-The repository is public (D40, ADR-020). Only the owner can set these, on github.com logged in as
-`hungduydo`. Tick each box on Kanzo nuoikenh#72 before the first push from nuoikenh#69.
+The repository is public (D40, ADR-020). On 2026-12-07 the owner pushed it without these settings and deferred
+them (D48). They are optional, and the owner can turn any of them on at any time, on github.com logged in as
+`hungduydo`. Until then the guards are the nuoikenh#69 pre-push gate on the rewritten history (noreply emails only,
+no stripped files, gitleaks clean), CI on every pull request (including `gitleaks` and `commit-emails`), and
+`main-guard` after every push to `main`.
 
 **Account → Settings → Emails**
 
@@ -25,19 +28,24 @@ The repository is public (D40, ADR-020). Only the owner can set these, on github
 
 **Repository → Settings → Rules → Rulesets → New branch ruleset, named `main`**
 
-- [ ] Target: the default branch. Enforcement: Active. Bypass list: empty.
+- [ ] Target: the default branch (`main`). Enforcement: Active. Bypass list: empty.
 - [ ] Restrict deletions.
 - [ ] Block force pushes.
 - [ ] Require linear history.
 - [ ] Require a pull request before merging, with **0** required approvals (the owner is the only account,
       so 1 approval would block every merge; the TL review is recorded on the Kanzo card), dismiss stale
       approvals on new pushes, and require conversation resolution.
-- [ ] Require status checks to pass, with branches up to date: `lint`, `typecheck`, `unit`, `integration`,
-      `build`, `gitleaks`, `commit-emails`. GitHub lists a check only after it has run once, so add each one
-      after the first CI run.
-- [ ] `engine`: add to the ruleset after nuoikenh#69 (the engine import), once it has run once.
+- [ ] Require status checks to pass, with branches up to date, all eight: `lint`, `typecheck`, `unit`,
+      `integration`, `build`, `gitleaks`, `commit-emails` (`.github/workflows/ci.yml`) and `engine`
+      (`.github/workflows/engine.yml`). All eight have run since the first push, so GitHub lists them.
       `main-guard` is not a required check: it runs only on pushes to `main`, never on a pull request, so a
       ruleset that required it would block every merge.
+
+`main-guard` failed once, on the first push (nuoikenh#69), because that push was not a merged pull request. This
+is expected; QA records it as evidence for nuoikenh#72. `gitleaks` also failed on that push without finding
+anything: for a push that starts at the root commit, gitleaks-action scans `<root>^..HEAD`, which git cannot
+resolve, so it scanned nothing. Only a first push starts at the root. The nuoikenh#69 gate had already scanned the
+full history locally with no leaks, and every pull request and later push scans its own range.
 
 **Repository → Settings → Code security** (all free on public repositories)
 
@@ -52,8 +60,7 @@ The repository is public (D40, ADR-020). Only the owner can set these, on github
 - [ ] Workflow permissions: "Read repository contents and packages permissions".
 - [ ] "Allow GitHub Actions to create and approve pull requests" stays off.
 
-Secrets live only in Actions secrets or SOPS files, never in the repository. After the first CI run, come
-back to the ruleset and add the status checks.
+Secrets live only in Actions secrets or SOPS files, never in the repository, whether or not these settings are on.
 
 ## 1. Platform token expired *(skeleton — filled by #61)*
 
