@@ -1,0 +1,20 @@
+{
+  "name": "@nuoikenh/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "start": "node --import ./dist/instrument.js dist/main.js"
+  },
+  "dependencies": {
+    "@nuoikenh/db": "workspace:*",
+    "@nuoikenh/shared": "workspace:*",
+    "@sentry/node": "11.23.0",
+    "fastify": "5.12.8",
+    "zod": "4.6.7"
+  }
+}

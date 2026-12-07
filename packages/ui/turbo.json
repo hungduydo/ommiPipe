@@ -1,0 +1,10 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": ["src/**", "scripts/**", "tokens/tokens.json", "tsconfig*.json", "package.json"],
+      "outputs": ["dist/**"]
+    }
+  }
+}

@@ -1,0 +1,48 @@
+/* Generated from tokens/tokens.json by `pnpm --filter @nuoikenh/ui build:tokens`. Do not edit. */
+:root {
+  --nk-color-surface-base: #eceeeb;
+  --nk-color-surface-raised: #f7f8f6;
+  --nk-color-surface-sunken: #dfe2de;
+  --nk-color-ink-default: #1b2230;
+  --nk-color-ink-muted: #4f5868;
+  --nk-color-ink-inverse: #f7f8f6;
+  --nk-color-brand-default: #1f4e8c;
+  --nk-color-brand-strong: #163a69;
+  --nk-color-brand-subtle: #d8e2f0;
+  --nk-color-border-default: #c5cac4;
+  --nk-color-status-approve: #2e7d5b;
+  --nk-color-status-reject: #b3261e;
+  --nk-color-status-warn: #b7791f;
+  --nk-color-status-info: var(--nk-color-brand-default);
+  --nk-color-focus: var(--nk-color-brand-default);
+  --nk-font-family-sans: "Be Vietnam Pro", system-ui, sans-serif;
+  --nk-font-weight-regular: 400;
+  --nk-font-weight-medium: 500;
+  --nk-font-weight-semibold: 600;
+  --nk-font-size-xs: 12px;
+  --nk-font-size-sm: 14px;
+  --nk-font-size-md: 16px;
+  --nk-font-size-lg: 18px;
+  --nk-font-size-xl: 21px;
+  --nk-font-size-2xl: 24px;
+  --nk-font-size-3xl: 36px;
+  --nk-font-size-4xl: 48px;
+  --nk-font-line-height-tight: 1.2;
+  --nk-font-line-height-body: 1.5;
+  --nk-space-1: 4px;
+  --nk-space-2: 8px;
+  --nk-space-3: 12px;
+  --nk-space-4: 16px;
+  --nk-space-5: 24px;
+  --nk-space-6: 32px;
+  --nk-space-7: 48px;
+  --nk-space-8: 64px;
+  --nk-radius-control: 2px;
+  --nk-radius-panel: 6px;
+  --nk-radius-pill: 999px;
+  --nk-motion-duration-quick: 120ms;
+  --nk-motion-duration-standard: 200ms;
+  --nk-motion-duration-deliberate: 320ms;
+  --nk-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --nk-motion-easing-exit: cubic-bezier(0.4, 0, 1, 1);
+}

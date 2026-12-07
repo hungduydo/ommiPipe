@@ -1,0 +1,81 @@
+# nuoikenh-platform
+
+The OmniPipe ("nuôi kênh") content platform: a TypeScript modular monolith with two entry
+points (`api`, `worker`) on one PostgreSQL database, Directus as the owner's review queue and
+admin screen, and one publishing adapter per platform. It runs locally in Docker Compose
+(option C, ADR-014); nothing is hosted yet.
+
+Design (TL): `10-architecture/` in the PO repository: `architecture.md`, `tech-stack.md`,
+`deployment.md`, `data-model.md`, `adr-log.md`.
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| Node.js | 22 LTS (≥ 22.12) | `.nvmrc` pins 22 |
+| pnpm | 11.0.8 | `npm i -g pnpm@11.0.8` or `corepack enable` (the version is pinned in `package.json`) |
+| Docker | Engine 27+ with Compose v2 | Docker Desktop on macOS; give it ≥ 6 GB RAM |
+
+## Quick start
+
+```bash
+pnpm i
+docker compose up            # or: docker compose up -d --wait
+```
+
+The first run builds the app image and pulls the service images (crawl4ai alone is about
+2.3 GB). After that, every container reports healthy in about a minute:
+
+```bash
+docker compose ps
+curl http://localhost:3300/healthz   # {"status":"ok","service":"api","db":"up"}
+```
+
+Stop with `docker compose down` (add `-v` to delete the local data volumes).
+
+## Services
+
+| Service | Port on 127.0.0.1 | What it is | Health check |
+|---|---|---|---|
+| `api` | 3300 | Fastify; OAuth callbacks, review endpoints, `GET /healthz` | `/healthz`: 200 with the DB up, 503 with it down |
+| `worker` | — | Background jobs (pg-boss arrives in nuoikenh#71); for now a DB heartbeat | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
+| `postgres` | 5432 | PostgreSQL 16 + pgvector 0.8.7 | `pg_isready` |
+| `directus` | 8055 | Directus 11 on the same database | `/server/health` |
+| `crawl4ai` | 11235 | Crawl4AI 0.9.6, fetches source pages | `/health` |
+| `minio` | 9000 (API), 9001 (console) | S3 API standing in for Cloudflare R2 | `mc ready local` |
+
+Every host port can be changed in a `.env` file: copy `.env.example`. Publishing adapters always
+run in `ADAPTERS_MODE=dry-run` in this stack. Sentry is off unless `SENTRY_DSN` is set.
+
+## Scripts (run from the root)
+
+| Command | Does |
+|---|---|
+| `pnpm build` | Builds every package and app (`tsc`, Turborepo-cached) |
+| `pnpm lint` | ESLint (typescript-eslint) in every workspace |
+| `pnpm typecheck` | `tsc --noEmit`, strict, sources and tests |
+| `pnpm test` | Vitest unit tests in every workspace |
+
+Run one workspace with a filter, e.g. `pnpm --filter @nuoikenh/api test`.
+
+## Layout
+
+```
+apps/
+  api/        HTTP entry point (Fastify)
+  worker/     job entry point (pg-boss from nuoikenh#71)
+packages/
+  shared/     env parsing (zod), Sentry set-up
+  db/         Postgres pool and health check; Drizzle schema from nuoikenh#71
+  domain/     domain types, schemas and rules
+  llm/        LLM provider abstraction and versioned prompts (ADR-005)
+  adapters/   publishing adapters: Facebook Page, Threads, YouTube (ADR-018)
+  renderer/   render-job wrapper and post/Short templates over packages/engine (ADR-020, nuoikenh#49)
+  ui/         design tokens (tokens.json → tokens.css, tokens.ts) and shared Vue 3 components (D37)
+Dockerfile          one image; `api` by default, `worker` by command
+docker-compose.yml  local stack
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).

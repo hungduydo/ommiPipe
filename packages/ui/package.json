@@ -1,0 +1,22 @@
+{
+  "name": "@nuoikenh/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./tokens.css": "./tokens/tokens.css",
+    "./tokens.json": "./tokens/tokens.json"
+  },
+  "scripts": {
+    "build:tokens": "node scripts/build-tokens.ts",
+    "build": "node scripts/build-tokens.ts && tsc -p tsconfig.build.json",
+    "typecheck": "node scripts/build-tokens.ts --check && tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {}
+}

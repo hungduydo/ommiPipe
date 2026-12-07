@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Monorepo skeleton: pnpm 11 + Turborepo, `apps/{api,worker}`, `packages/{db,domain,llm,adapters,renderer,shared}`;
+  Node 22, TypeScript strict, zod, Vitest, ESLint; `pnpm lint`, `pnpm typecheck`, `pnpm test` from the root. (nuoikenh#70)
+- `api`: Fastify with `GET /healthz` (200 with the database up, 503 with it down). (nuoikenh#70)
+- `worker`: database heartbeat with an internal health check; jobs come in nuoikenh#71. (nuoikenh#70)
+- Sentry (free plan) in both apps, enabled by `SENTRY_DSN`. (nuoikenh#70)
+- One Docker image with two entry points, and a local `docker-compose.yml`: postgres + pgvector,
+  api, worker, directus, crawl4ai, MinIO standing in for R2; adapters in dry-run. (nuoikenh#70)
+- README, CONTRIBUTING, pull request template. (nuoikenh#70)
+- `packages/ui` (D37): design tokens in `tokens/tokens.json` (W3C format; placeholder limestone, ink and lapis palette,
+  Be Vietnam Pro, classical type scale, 4 px spacing, radius, motion) compiled to `tokens/tokens.css` and
+  `src/tokens.generated.ts`; malformed tokens fail the build, and `typecheck` fails if the generated files are stale.
+  `vue/` is reserved for the shared Vue 3 components. (nuoikenh#70)
+- CONTRIBUTING: "Public repository" rules (noreply commit email, gitleaks, nothing private, cleared assets only). (nuoikenh#70)

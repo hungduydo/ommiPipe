@@ -1,0 +1,137 @@
+# Local stack (option C, ADR-014): everything runs on one machine, nothing is hosted.
+# Usage: `docker compose up` (or `docker compose up -d --wait`). Values below are local
+# defaults; override any of them in a `.env` file next to this one (see .env.example).
+# Published ports bind to 127.0.0.1 only.
+
+name: nuoikenh
+
+x-app: &app
+  build: .
+  image: nuoikenh-app:local
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+x-app-env: &app-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgres://${POSTGRES_USER:-nuoikenh}:${POSTGRES_PASSWORD:-nuoikenh-local}@postgres:5432/${POSTGRES_DB:-nuoikenh}
+  # Local and staging never publish for real (deployment.md §1, §4).
+  ADAPTERS_MODE: dry-run
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT: local
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nuoikenh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nuoikenh-local}
+      POSTGRES_DB: ${POSTGRES_DB:-nuoikenh}
+    ports:
+      - 127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      PORT: 3000
+    ports:
+      - 127.0.0.1:${API_HOST_PORT:-3300}:3000
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  worker:
+    <<: *app
+    command: [node, --import, ./apps/worker/dist/instrument.js, apps/worker/dist/main.js]
+    environment:
+      <<: *app-env
+      HEALTH_PORT: 8080
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  directus:
+    image: directus/directus:11.17.4
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SECRET: ${DIRECTUS_SECRET:-local-only-directus-secret-change-me}
+      PUBLIC_URL: http://localhost:${DIRECTUS_HOST_PORT:-8055}
+      DB_CLIENT: pg
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB:-nuoikenh}
+      DB_USER: ${POSTGRES_USER:-nuoikenh}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-nuoikenh-local}
+      ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD:-local-admin-change-me}
+      TELEMETRY: 'false'
+    ports:
+      - 127.0.0.1:${DIRECTUS_HOST_PORT:-8055}:8055
+    volumes:
+      - directus-uploads:/directus/uploads
+    healthcheck:
+      test: [CMD-SHELL, 'wget -qO- http://127.0.0.1:8055/server/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  crawl4ai:
+    image: unclecode/crawl4ai:0.9.6
+    restart: unless-stopped
+    shm_size: 1g
+    ports:
+      - 127.0.0.1:${CRAWL4AI_HOST_PORT:-11235}:11235
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS http://127.0.0.1:11235/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  # Stands in for Cloudflare R2 (S3 API). The official MinIO images are no longer
+  # published, so this pins the community build maintained by Pigsty.
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: unless-stopped
+    command: [server, /data, --console-address, ':9001']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-nuoikenh}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-nuoikenh-local-minio}
+    ports:
+      - 127.0.0.1:${MINIO_HOST_PORT:-9000}:9000
+      - 127.0.0.1:${MINIO_CONSOLE_HOST_PORT:-9001}:9001
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: [CMD, mc, ready, local]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  postgres-data:
+  directus-uploads:
+  minio-data:
