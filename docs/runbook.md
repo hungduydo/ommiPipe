@@ -33,8 +33,11 @@ The repository is public (D40, ADR-020). Only the owner can set these, on github
       so 1 approval would block every merge; the TL review is recorded on the Kanzo card), dismiss stale
       approvals on new pushes, and require conversation resolution.
 - [ ] Require status checks to pass, with branches up to date: `lint`, `typecheck`, `unit`, `integration`,
-      `build`, `engine`, `gitleaks`, `commit-emails`, `main-guard`. GitHub lists a check only after it has
-      run once, so add each one after the first CI run.
+      `build`, `gitleaks`, `commit-emails`. GitHub lists a check only after it has run once, so add each one
+      after the first CI run.
+- [ ] `engine`: add to the ruleset after nuoikenh#69 (the engine import), once it has run once.
+      `main-guard` is not a required check: it runs only on pushes to `main`, never on a pull request, so a
+      ruleset that required it would block every merge.
 
 **Repository → Settings → Code security** (all free on public repositories)
 

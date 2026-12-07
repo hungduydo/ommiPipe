@@ -1,0 +1,52 @@
+# The Canvas engine in packages/engine (nuoikenh#69, ADR-020). It keeps its own npm toolchain until
+# nuoikenh#49 folds it into the pnpm workspace.
+# No `paths:` filter on purpose: `engine` is a required check in the main ruleset, and a filtered
+# workflow never reports on a pull request that does not touch the engine, which would block it.
+# Instead the first step compares against the base and ends the job green at once when nothing under
+# packages/engine/ changed.
+name: engine
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Did packages/engine change?
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # The first push to main has no usable base (before = 000…): run the tests.
+          if [ -z "$BASE" ] || [ -z "${BASE//0/}" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No usable base commit; running the engine tests."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BASE" HEAD -- packages/engine/; then
+            echo "Nothing under packages/engine/ changed; engine tests skipped."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.skip != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: packages/engine/package-lock.json
+      - if: steps.changed.outputs.skip != 'true'
+        working-directory: packages/engine
+        run: npm ci && npm run test:fast

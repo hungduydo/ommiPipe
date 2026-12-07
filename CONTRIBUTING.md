@@ -32,7 +32,7 @@ The scope is the app or package name (`api`, `worker`, `db`, …) or `repo`.
   edge cases (null/undefined, empty input, invalid types, failures and timeouts), the reason for
   any golden-frame update, and screenshots or stills for visible changes.
 - `pnpm lint && pnpm typecheck && pnpm test` pass locally before you ask for review.
-- CI (`lint`, `typecheck`, `unit`, `integration`, `build`, `gitleaks`, `commit-emails`) is green, then one
+- CI (`lint`, `typecheck`, `unit`, `integration`, `build`, `gitleaks`, `commit-emails`, `engine`) is green, then one
   approving review from the TL.
   The TL squash-merges. Never push to `main` directly: `main-guard` fails and alerts on any push that is not a
   merged, green pull request.

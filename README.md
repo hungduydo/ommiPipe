@@ -73,6 +73,8 @@ packages/
   adapters/   publishing adapters: Facebook Page, Threads, YouTube (ADR-018)
   renderer/   render-job wrapper and post/Short templates over packages/engine (ADR-020, nuoikenh#49)
   ui/         design tokens (tokens.json → tokens.css, tokens.ts) and shared Vue 3 components (D37)
+  engine/     Canvas video engine (Remotion), imported with its history from pov-animation (ADR-020,
+              nuoikenh#69); its own npm toolchain, outside the pnpm workspace until nuoikenh#49
 tools/ci/           CI helpers (main-guard)
 ops/backup/         nightly encrypted backup and restore (Compose profile `backup`)
 docs/runbook.md     what to do when things break
@@ -86,7 +88,9 @@ docker-compose.yml  local stack
 (secrets in any commit) and `commit-emails` (only the owner's noreply address) on every pull request and push to
 `main`. The repository is public (D40), so the `main` ruleset requires these checks before a merge;
 `main-guard.yml` is the second check: it fails, and alerts the TL/dev Telegram group, on any push to `main` that is
-not the merge commit of a merged pull request with all seven checks green. Actions are pinned to commit SHAs and
+not the merge commit of a merged pull request with all eight checks green. `.github/workflows/engine.yml` adds the
+`engine` check: it runs the engine's `npm ci && npm run test:fast` when `packages/engine/` changed, and reports
+success at once when it did not. Actions are pinned to commit SHAs and
 Dependabot proposes updates weekly. The owner's one-time GitHub settings are in [docs/runbook.md](docs/runbook.md) §0.
 
 ## Backups

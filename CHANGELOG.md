@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/engine`: the Canvas video engine imported from `pov-animation` with its history, after the D40 rewrite
+  (rig material and unsourced sounds removed from every commit, emails mapped to the owner's noreply address).
+  It keeps its own npm toolchain and stays outside the pnpm workspace and the app image until nuoikenh#49.
+  `git log -- packages/engine` shows its commits. (nuoikenh#69)
+- CI check `engine` (`.github/workflows/engine.yml`): no path filter, so it always reports; it runs the engine's
+  `npm ci && npm run test:fast` only when `packages/engine/` changed. Added to main-guard's required checks. (nuoikenh#69)
+
 - Monorepo skeleton: pnpm 11 + Turborepo, `apps/{api,worker}`, `packages/{db,domain,llm,adapters,renderer,shared}`;
   Node 22, TypeScript strict, zod, Vitest, ESLint; `pnpm lint`, `pnpm typecheck`, `pnpm test` from the root. (nuoikenh#70)
 - `api`: Fastify with `GET /healthz` (200 with the database up, 503 with it down). (nuoikenh#70)
@@ -32,6 +39,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Runbook §0 "First push: owner settings": the owner's GitHub checklist for the public repository (D40). (nuoikenh#72)
 
 ### Changed
+
+- Runbook §0: the ruleset requires the seven CI checks; `engine` is added after nuoikenh#69, and `main-guard` is
+  not a required check (it runs only on pushes to `main`). (nuoikenh#69)
 
 - `restore.sh` streams download → age → `pg_restore`; no dump, encrypted or not, is written to disk. (nuoikenh#72)
 - `main-guard` is the second check behind the `main` ruleset now that the repository is public (D40). (nuoikenh#72)

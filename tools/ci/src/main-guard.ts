@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url';
 
 /** The CI job names in .github/workflows/ci.yml that must pass before a merge. */
-export const REQUIRED_CHECKS = ['lint', 'typecheck', 'unit', 'integration', 'build', 'gitleaks', 'commit-emails'] as const;
+export const REQUIRED_CHECKS = ['lint', 'typecheck', 'unit', 'integration', 'build', 'gitleaks', 'commit-emails', 'engine'] as const;
 
 export interface PullRef {
   number: number;

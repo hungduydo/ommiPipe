@@ -87,6 +87,13 @@ describe('evaluatePush', () => {
     expect(evaluatePush({ forced: true, commits: [{ sha: MERGE, pulls: [pr()] }], checksByHead: { [HEAD]: green() } })).toEqual(['force push to main']);
   });
 
+  it('requires the engine check (nuoikenh#69) and rejects a merge without it', () => {
+    expect(REQUIRED_CHECKS).toContain('engine');
+    const withoutEngine = green().filter((c) => c.name !== 'engine');
+    const problems = evaluatePush({ forced: false, commits: [{ sha: MERGE, pulls: [pr()] }], checksByHead: { [HEAD]: withoutEngine } });
+    expect(problems.join('\n')).toMatch(/engine/);
+  });
+
   it('rejects an empty push', () => {
     expect(evaluatePush({ forced: false, commits: [], checksByHead: {} })).toEqual(['push to main with no commits to verify']);
   });
