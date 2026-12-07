@@ -21,3 +21,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `src/tokens.generated.ts`; malformed tokens fail the build, and `typecheck` fails if the generated files are stale.
   `vue/` is reserved for the shared Vue 3 components. (nuoikenh#70)
 - CONTRIBUTING: "Public repository" rules (noreply commit email, gitleaks, nothing private, cleared assets only). (nuoikenh#70)
+- CI on GitHub Actions: `lint`, `typecheck`, `unit`, `integration`, image `build`; no deploy. (nuoikenh#72)
+- `main-guard`: fails and alerts on any push to `main` that is not a merged pull request with green checks. (nuoikenh#72)
+- Nightly encrypted backup (`pg_dump` → age → S3 API bucket with a 30-day lifecycle), restore script and an
+  end-to-end round-trip test; Compose profile `backup`. (nuoikenh#72)
+- Runbook skeleton: token expired, post rejected, quota reached, render stuck, disk full, restore. (nuoikenh#72)
+- CI checks `gitleaks` (secrets in any commit) and `commit-emails` (only the owner's noreply address, never printing a
+  rejected one; `tools/ci/src/commit-emails.ts`); both are in main-guard's required checks. (nuoikenh#72)
+- Every GitHub Action pinned to a full commit SHA, with `.github/dependabot.yml` updating them weekly. (nuoikenh#72)
+- Runbook §0 "First push: owner settings": the owner's GitHub checklist for the public repository (D40). (nuoikenh#72)
+
+### Changed
+
+- `restore.sh` streams download → age → `pg_restore`; no dump, encrypted or not, is written to disk. (nuoikenh#72)
+- `main-guard` is the second check behind the `main` ruleset now that the repository is public (D40). (nuoikenh#72)

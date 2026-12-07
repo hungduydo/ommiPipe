@@ -131,7 +131,35 @@ services:
       retries: 10
       start_period: 5s
 
+  # Nightly encrypted backup (nuoikenh#72, D21). Opt in: `docker compose --profile backup up -d`.
+  # Defaults send to the local MinIO; set the BACKUP_* and AWS_* variables in .env for the R2 bucket.
+  backup:
+    profiles: [backup]
+    build: ops/backup
+    image: nuoikenh-backup:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-nuoikenh}:${POSTGRES_PASSWORD:-nuoikenh-local}@postgres:5432/${POSTGRES_DB:-nuoikenh}
+      BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS:-}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-nuoikenh-backups}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-http://minio:9000}
+      AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-${MINIO_ROOT_USER:-nuoikenh}}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD:-nuoikenh-local-minio}}
+      AWS_DEFAULT_REGION: ${BACKUP_AWS_REGION:-us-east-1}
+    volumes:
+      - backup-state:/state
+    healthcheck:
+      test: [CMD, /opt/backup/healthcheck.sh]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 15m
+
 volumes:
   postgres-data:
   directus-uploads:
   minio-data:
+  backup-state:

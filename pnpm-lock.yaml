@@ -95,6 +95,8 @@ importers:
 
   packages/ui: {}
 
+  tools/ci: {}
+
 packages:
 
   '@cacheable/memory@2.2.0':

@@ -1,0 +1,130 @@
+# Runbook
+
+Skeleton from nuoikenh#72 (deployment.md §7). Each entry is: how you notice it, what to check, what to do, and
+who to tell. Entries marked *(skeleton)* get their concrete commands when the feature they cover is built; the
+card that fills them in is named. Restore (§6) and the owner's first-push settings (§0) are complete now.
+
+Everyone on call: the TL and the dev on duty. Alerts go to the TL/dev Telegram group. Anything public, or any
+change to a channel's review switch, goes to the owner.
+
+## 0. First push: owner settings
+
+The repository is public (D40, ADR-020). Only the owner can set these, on github.com logged in as
+`hungduydo`. Tick each box on Kanzo nuoikenh#72 before the first push from nuoikenh#69.
+
+**Account → Settings → Emails**
+
+- [ ] "Keep my email addresses private" is on.
+- [ ] "Block command line pushes that expose my email" is on. GitHub then rejects any push that carries a
+      non-noreply email: this is the real guard; the `commit-emails` check is the second one.
+
+**Repository → Settings → General → Pull Requests**
+
+- [ ] Allow squash merging only (merge commits and rebase merging off).
+- [ ] "Automatically delete head branches" is on.
+
+**Repository → Settings → Rules → Rulesets → New branch ruleset, named `main`**
+
+- [ ] Target: the default branch. Enforcement: Active. Bypass list: empty.
+- [ ] Restrict deletions.
+- [ ] Block force pushes.
+- [ ] Require linear history.
+- [ ] Require a pull request before merging, with **0** required approvals (the owner is the only account,
+      so 1 approval would block every merge; the TL review is recorded on the Kanzo card), dismiss stale
+      approvals on new pushes, and require conversation resolution.
+- [ ] Require status checks to pass, with branches up to date: `lint`, `typecheck`, `unit`, `integration`,
+      `build`, `engine`, `gitleaks`, `commit-emails`, `main-guard`. GitHub lists a check only after it has
+      run once, so add each one after the first CI run.
+
+**Repository → Settings → Code security** (all free on public repositories)
+
+- [ ] Secret scanning.
+- [ ] Push protection.
+- [ ] Dependabot alerts.
+- [ ] Dependabot security updates.
+
+**Repository → Settings → Actions → General**
+
+- [ ] Fork pull request workflows: "Require approval for all external contributors".
+- [ ] Workflow permissions: "Read repository contents and packages permissions".
+- [ ] "Allow GitHub Actions to create and approve pull requests" stays off.
+
+Secrets live only in Actions secrets or SOPS files, never in the repository. After the first CI run, come
+back to the ruleset and add the status checks.
+
+## 1. Platform token expired *(skeleton — filled by #61)*
+
+- **Notice:** `tokens.check` (daily) or `tokens.refresh` fails; publish attempts fail with an auth error; the daily digest shows the channel as blocked.
+- **Check:** `channel_tokens` row for the channel (expiry, last refresh); the adapter's error code in `publish_attempts`.
+- **Do:** the owner reconnects the channel through the OAuth flow in Directus. Never paste another account's token. Scheduled items stay scheduled; items past `slot_at` become `missed` (#63), never published late without approval.
+- **Tell:** the owner (reconnect needed), with the channel name.
+
+## 2. Platform rejected a post *(skeleton — filled by #63 and the adapter cards)*
+
+- **Notice:** `publish_attempts.outcome = failed` with a platform error; Sentry event from the adapter.
+- **Check:** the error code against the platform's docs; the AI-label decision for that draft; whether the media passed `media.validate`.
+- **Do:** fix the cause (label, media spec, text length) and create a new revision, which needs approval again in a `review_first` channel. A policy warning → switch the channel to `review_first` the same day (ADR-017 note) and log the reason.
+- **Tell:** the owner if the rejection mentions a policy or a strike.
+
+## 3. Upload limit or API quota reached *(skeleton — filled by #66)*
+
+- **Notice:** YouTube `quotaExceeded`, Meta rate-limit codes; `quota_ledger` near the limit in the daily digest.
+- **Check:** `quota_ledger` for today; which job used the quota.
+- **Do:** let the dispatch guard hold the remaining items; they retry after the quota resets. Do not switch accounts. If it recurs, the TL raises the quota request (YouTube audit only above 100 uploads/day, ADR-013 note).
+- **Tell:** the owner when a slot will be missed.
+
+## 4. Render stuck *(skeleton — filled by #49)*
+
+- **Notice:** the render-wait alert (> 5 min, architecture §6); a Short stays in `media` state.
+- **Check:** `docker compose ps renderer`, its logs, CPU and memory; the job in pg-boss (`state`, `retrycount`).
+- **Do:** restart the renderer container; the job retries. A Short that misses its slot is held with the reason, never replaced by a text post.
+- **Tell:** the TL if it happens twice in a week (upgrade trigger, ADR-019).
+
+## 5. Disk full
+
+- **Notice:** Postgres or the renderer fails with `No space left on device`; containers restart in a loop.
+- **Check:** `df -h`; `docker system df`; the size of `out/` renders and Docker build cache.
+- **Do:** `docker builder prune` and `docker image prune` (dangling only); delete old local renders that are already in R2. Never delete a Postgres volume. Check that the nightly backup ran after space is back (§6).
+- **Tell:** the TL; plan a bigger disk if it repeats.
+
+## 6. Restore from backup
+
+Backups: `pg_dump` (custom format), encrypted with age to the TL's and one dev's public keys, uploaded to the private
+backup bucket under `postgres/YYYY/MM/DD/nuoikenh-<UTC>.dump.age`, kept 30 days by the bucket's lifecycle rule
+(RPO ≤ 24 h before go-live, D21). The `backup` service (Compose profile `backup`) keeps the newest successful backup
+younger than 23 h and turns unhealthy after 26 h without one.
+
+**Check that backups are running**
+
+```bash
+docker compose --profile backup ps backup        # healthy = a backup in the last 26 h
+docker compose --profile backup logs --tail 5 backup
+```
+
+**Restore on a second machine** (monthly drill, or for real)
+
+1. Clone the repo, `pnpm i`, then start an empty database: `docker compose up -d --wait postgres`.
+   For a real restore, stop `api` and `worker` first so nothing writes during the restore.
+2. Put the age private key in a file the container can read (for example `./restore-key.txt`, mode 600, never committed).
+3. Set the backup bucket variables in `.env` (`BACKUP_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_AWS_ACCESS_KEY_ID`,
+   `BACKUP_AWS_SECRET_ACCESS_KEY`, `BACKUP_AWS_REGION=auto` for R2).
+4. Restore the newest backup:
+
+   ```bash
+   docker compose --profile backup run --rm --no-deps \
+     -v "$PWD/restore-key.txt:/keys/id.txt:ro" \
+     -e BACKUP_AGE_IDENTITY_FILE=/keys/id.txt \
+     -e TARGET_DATABASE_URL=postgres://nuoikenh:nuoikenh-local@postgres:5432/nuoikenh \
+     backup restore.sh latest
+   ```
+
+   It refuses a backup older than 24 h (exit 2). Add `--allow-stale` after `latest` only when that is the best
+   backup there is, and write the data-loss window in the drill record.
+5. Start the stack (`docker compose up -d --wait`), check `/healthz`, and spot-check the newest rows.
+6. Delete the key file. Record the drill: date, backup age, wall time, pass or fail.
+
+**Lifecycle rule** (once per bucket): `docker compose --profile backup run --rm --no-deps backup apply-lifecycle.sh`
+prints the active rule (expire `postgres/` after 30 days).
+
+**Automated check:** `ops/backup/test-roundtrip.sh` runs the whole path against the local stack (marker row → backup →
+restore into a separate empty Postgres → marker found, backup < 24 h old → lifecycle rule present).

@@ -55,6 +55,7 @@ run in `ADAPTERS_MODE=dry-run` in this stack. Sentry is off unless `SENTRY_DSN` 
 | `pnpm lint` | ESLint (typescript-eslint) in every workspace |
 | `pnpm typecheck` | `tsc --noEmit`, strict, sources and tests |
 | `pnpm test` | Vitest unit tests in every workspace |
+| `pnpm test:integration` | Integration tests (Testcontainers; the first suites come with nuoikenh#71) |
 
 Run one workspace with a filter, e.g. `pnpm --filter @nuoikenh/api test`.
 
@@ -72,9 +73,27 @@ packages/
   adapters/   publishing adapters: Facebook Page, Threads, YouTube (ADR-018)
   renderer/   render-job wrapper and post/Short templates over packages/engine (ADR-020, nuoikenh#49)
   ui/         design tokens (tokens.json → tokens.css, tokens.ts) and shared Vue 3 components (D37)
+tools/ci/           CI helpers (main-guard)
+ops/backup/         nightly encrypted backup and restore (Compose profile `backup`)
+docs/runbook.md     what to do when things break
 Dockerfile          one image; `api` by default, `worker` by command
 docker-compose.yml  local stack
 ```
+
+## CI
+
+`.github/workflows/ci.yml` runs `lint`, `typecheck`, `unit`, `integration`, `build` (image, no push), `gitleaks`
+(secrets in any commit) and `commit-emails` (only the owner's noreply address) on every pull request and push to
+`main`. The repository is public (D40), so the `main` ruleset requires these checks before a merge;
+`main-guard.yml` is the second check: it fails, and alerts the TL/dev Telegram group, on any push to `main` that is
+not the merge commit of a merged pull request with all seven checks green. Actions are pinned to commit SHAs and
+Dependabot proposes updates weekly. The owner's one-time GitHub settings are in [docs/runbook.md](docs/runbook.md) §0.
+
+## Backups
+
+Nightly `pg_dump`, encrypted with age, to a private bucket with a 30-day lifecycle (D21). Turn it on with
+`BACKUP_AGE_RECIPIENTS` set and `docker compose --profile backup up -d`; restore steps are in
+[docs/runbook.md](docs/runbook.md) §6.
 
 ## Contributing
 
