@@ -15,6 +15,7 @@ import sys
 from collections import Counter
 
 LIB = 'public/library'
+PUBLIC = 'public'
 # Narration is written in the audience's language (Vietnamese here), so turn words and number words
 # are listed in Vietnamese as well as English. Add words for other audience languages as needed.
 PIVOTS = ('nhưng', 'vì vậy', 'vì', 'thế nhưng', 'vậy nên', 'nhờ vậy', 'thế là', 'cho nên', 'tuy vậy',
@@ -27,6 +28,35 @@ def load(kind, ident):
     if not os.path.exists(path):
         return None
     return json.load(open(path))
+
+
+def audio_problem(value, public=None):
+    """Why an audio file name is not usable, or None when it is.
+
+    Unset or empty means silence and is fine. A name must be a file inside public/:
+    the engine plays it with staticFile(), so anything else fails the render.
+    """
+    public = public or PUBLIC
+    if value is None or value == '':
+        return None
+    if not isinstance(value, str):
+        return f'must be a file name under {public}/ (got {type(value).__name__})'
+    root = os.path.realpath(public)
+    path = os.path.realpath(os.path.join(root, value))
+    if os.path.isabs(value) or os.path.commonpath([root, path]) != root:
+        return f'"{value}" is outside {public}/'
+    if not os.path.isfile(path):
+        return f'"{value}" not found in {public}/'
+    return None
+
+
+def resolve_audio(shot):
+    """Set audio as the base, shot audio wins, like the engine's resolveSet."""
+    st = (load('sets', shot['set']) if shot.get('set') else None) or {}
+    base, own = st.get('audio') or {}, shot.get('audio') or {}
+    if not isinstance(base, dict) or not isinstance(own, dict):
+        return None
+    return {**base, **own}
 
 
 def resolve_shot(shot):
@@ -93,6 +123,13 @@ def check(story):
         name = f"scene {i + 1} ({s.get('id', r['preset'])})"
         if s.get('set') and load('sets', s['set']) is None:
             errors.append(f"[C1] {name}: set \"{s['set']}\" not found in {LIB}/sets/")
+        audio = resolve_audio(s)
+        if audio is None:
+            errors.append(f"[C1] {story.get('name', '?')} {name}: audio must be an object like {{\"ambience\": \"file.wav\"}}")
+        for field, value in (audio or {}).items():
+            why = audio_problem(value)
+            if why:
+                errors.append(f"[C1] {story.get('name', '?')} {name}: audio.{field} {why} (leave it unset for silence)")
         cast = s.get('cast')
         if cast is not None:
             if sum(1 for a in cast if a.get('main')) > 1:

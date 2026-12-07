@@ -4,6 +4,5 @@
   "background": {"preset": "quarry", "mood": "dawn"},
   "block": {"show": true, "x": 735},
   "camera": {"from": {"zoom": 1.7, "x": 830, "y": 1230}, "to": {"zoom": 1.0, "x": 540, "y": 1150}},
-  "audio": {"ambience": "wind.wav"},
   "slots": {"main": {"x": 450}}
 }

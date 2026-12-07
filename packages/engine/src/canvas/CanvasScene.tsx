@@ -121,7 +121,8 @@ const DEFAULTS = {
     sand: ['#e6a865', '#c47a42'] as [string, string],
   },
   block: {x: 735},
-  audio: {ambience: 'wind.wav', impact: 'chisel.wav'},
+  // No default sounds: an unset (or empty) ambience/impact renders silence. Cleared sound effects come with nuoikenh#35.
+  audio: {} as NonNullable<SceneSpec['audio']>,
 };
 
 // Each mood is a matched lighting palette: glow, sun rays, dunes, pyramids,

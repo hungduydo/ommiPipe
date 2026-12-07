@@ -177,7 +177,8 @@ def scene_hash(scene_path):
 
 
 def render_scene(scene_path, out_mp4, threads, hw):
-    cmd = ['npx', 'remotion', 'render', 'CanvasScene', out_mp4, f'--props={scene_path}', f'--concurrency={threads}']
+    cmd = ['npx', 'remotion', 'render', 'CanvasScene', out_mp4, f'--props={scene_path}', f'--concurrency={threads}',
+           '--enforce-audio-track']  # keep a (silent) audio track when a scene has no sounds, so the stitch's acrossfade has input
     if hw:
         cmd += ['--hardware-acceleration=if-possible', '--video-bitrate=6M']
     t0 = time.time()

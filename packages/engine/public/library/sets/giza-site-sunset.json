@@ -4,6 +4,5 @@
   "background": {"preset": "giza", "mood": "sunset"},
   "block": {"show": true, "x": 735},
   "camera": {"from": {"zoom": 1.0, "x": 540, "y": 1150}, "to": {"zoom": 1.08, "x": 540, "y": 1150}},
-  "audio": {"ambience": "wind.wav"},
   "slots": {"main": {"x": 450}}
 }

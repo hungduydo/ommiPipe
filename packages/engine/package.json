@@ -6,10 +6,11 @@
     "studio": "remotion studio",
     "typecheck": "tsc -p .",
     "check:stories": "for f in kich-ban/*.story.json; do python3 tools/check_story.py \"$f\" || exit 1; done",
+    "test:tools": "python3 -m unittest discover -s tools -p 'test_*.py'",
     "test:golden": "python3 tools/golden.py",
     "golden:update": "python3 tools/golden.py --update",
-    "test": "npm run typecheck && npm run check:stories && npm run test:golden",
-    "test:fast": "npm run typecheck && npm run check:stories"
+    "test": "npm run typecheck && npm run test:tools && npm run check:stories && npm run test:golden",
+    "test:fast": "npm run typecheck && npm run test:tools && npm run check:stories"
   },
   "dependencies": {
     "@remotion/cli": "4.0.548",
