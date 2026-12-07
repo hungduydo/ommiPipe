@@ -1,0 +1,27 @@
+{
+  "name": "pov-animation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio",
+    "typecheck": "tsc -p .",
+    "check:stories": "for f in kich-ban/*.story.json; do python3 tools/check_story.py \"$f\" || exit 1; done",
+    "test:tools": "python3 -m unittest discover -s tools -p 'test_*.py'",
+    "test:golden": "python3 tools/golden.py",
+    "golden:update": "python3 tools/golden.py --update",
+    "test": "npm run typecheck && npm run test:tools && npm run check:stories && npm run test:golden",
+    "test:fast": "npm run typecheck && npm run test:tools && npm run check:stories"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "@remotion/google-fonts": "4.0.548",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "typescript": "5.6.3"
+  },
+  "version": "0.1.0"
+}

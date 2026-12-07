@@ -1,0 +1,46 @@
+{
+  "durationSec": 22.53,
+  "timeline": [
+    {
+      "type": "idle",
+      "start": 0.0,
+      "end": 3.868
+    },
+    {
+      "type": "write",
+      "start": 3.868,
+      "end": 22.53
+    }
+  ],
+  "narration": [
+    {
+      "start": 0.2,
+      "end": 3.468,
+      "text": "Nhưng làm sao ta biết chính xác những con số này?"
+    },
+    {
+      "start": 3.868,
+      "end": 9.342,
+      "text": "Vì người chỉ huy đội thuyền, thanh tra Merer, đã ghi nhật ký trên giấy cói."
+    },
+    {
+      "start": 9.742,
+      "end": 17.5,
+      "text": "Năm 2013, các nhà khảo cổ tìm thấy nhật ký ấy ở Wadi al-Jarf, bên bờ Biển Đỏ."
+    },
+    {
+      "start": 17.9,
+      "end": 21.83,
+      "text": "Đó là những cuộn giấy cói có chữ cổ nhất mà ta từng biết."
+    }
+  ],
+  "set": "nile-bank-night",
+  "cast": [
+    {
+      "ref": "merer",
+      "slot": "main",
+      "main": true,
+      "prop": "papyrus"
+    }
+  ]
+}

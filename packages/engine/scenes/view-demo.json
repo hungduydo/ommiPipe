@@ -1,0 +1,17 @@
+{
+  "durationSec": 7,
+  "background": {"preset": "giza", "mood": "day"},
+  "block": {"show": false},
+  "camera": {"from": {"zoom": 1.0, "x": 540, "y": 1150}, "to": {"zoom": 1.12, "x": 600, "y": 1180}},
+  "cast": [
+    {"ref": "ahmose", "x": -420, "ground": 1500, "scale": 0.42, "action": "run", "phase": 0.3},
+    {"ref": "merer", "x": 880, "ground": 1540, "scale": 0.45, "action": "jump", "prop": "none", "view": "side", "flip": true},
+    {"ref": "hapi", "x": -120, "ground": 1780, "scale": 0.72, "main": true, "prop": "none"}
+  ],
+  "timeline": [
+    {"type": "walk", "start": 0, "end": 2.7},
+    {"type": "idle", "start": 2.7, "end": 3.1, "view": "side", "look": "right"},
+    {"type": "say", "start": 3.1, "end": 5.6, "text": "Đi ngang thì thấy bước chân, quay lại thì thấy mặt.", "gesture": "open"},
+    {"type": "walk", "start": 5.6, "end": 7, "view": "side"}
+  ]
+}

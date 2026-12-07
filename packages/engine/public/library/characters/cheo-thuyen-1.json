@@ -1,0 +1,23 @@
+{
+  "id": "cheo-thuyen-1",
+  "name": "Rower (extra 1)",
+  "role": "Member of Merer's boat crew",
+  "appearance": {
+    "skin": [
+      "#4e2614",
+      "#7f4528",
+      "#b9794c"
+    ],
+    "wrap": [
+      "#8b5a3c",
+      "#c99a6e"
+    ],
+    "kilt": [
+      "#b9ae92",
+      "#eee6d2"
+    ],
+    "belt": "#6b3a1e",
+    "collar": [],
+    "beard": true
+  }
+}

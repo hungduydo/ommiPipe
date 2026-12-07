@@ -1,0 +1,163 @@
+{
+ "id": "hammer",
+ "description": "Mallet strike on the stone block: settle, lift, raise, wind-up behind the head, drag (wrist trails), contact, follow-through. Left hand on hip.",
+ "frames": 40,
+ "loop": true,
+ "requires": {
+  "prop": "mallet",
+  "block": true
+ },
+ "look": [
+  10,
+  6
+ ],
+ "brow": -1,
+ "events": [
+  {
+   "at": 0.78,
+   "type": "impact"
+  }
+ ],
+ "trail": [
+  0.66,
+  0.82
+ ],
+ "constraints": [
+  {
+   "limb": "L",
+   "target": "hip",
+   "offset": [
+    -112,
+    -30
+   ],
+   "wrist": 70
+  }
+ ],
+ "keys": [
+  {
+   "t": 0,
+   "relative": "contact",
+   "pose": {
+    "rootY": 10,
+    "rootX": 16,
+    "spine": 4,
+    "chest": 5,
+    "head": 3
+   },
+   "add": {
+    "shR": 6,
+    "elR": 6,
+    "wrR": -6
+   },
+   "ease": "out"
+  },
+  {
+   "t": 0.12,
+   "pose": {
+    "rootY": 8,
+    "rootX": 10,
+    "spine": 1,
+    "chest": 1,
+    "shR": -55,
+    "elR": 10,
+    "wrR": -10
+   },
+   "ease": "inOut"
+  },
+  {
+   "t": 0.48,
+   "pose": {
+    "rootY": -10,
+    "rootX": -4,
+    "spine": -3,
+    "chest": -5,
+    "head": -4,
+    "clavR": 14,
+    "shR": -148,
+    "elR": -42,
+    "wrR": -40
+   },
+   "ease": "out"
+  },
+  {
+   "t": 0.62,
+   "pose": {
+    "rootY": -14,
+    "rootX": -6,
+    "spine": -5,
+    "chest": -8,
+    "head": -6,
+    "clavR": 20,
+    "shR": -158,
+    "elR": -58,
+    "wrR": -58
+   },
+   "ease": "in"
+  },
+  {
+   "t": 0.71,
+   "pose": {
+    "rootY": 6,
+    "rootX": 6,
+    "spine": 2,
+    "chest": 3,
+    "clavR": 8,
+    "shR": -112,
+    "elR": -40,
+    "wrR": -78
+   },
+   "ease": "in"
+  },
+  {
+   "t": 0.78,
+   "solve": "block-contact",
+   "pose": {
+    "rootX": 20,
+    "rootY": 16,
+    "rootTilt": -4,
+    "spine": 6,
+    "chest": 9,
+    "head": 6,
+    "clavR": -4
+   },
+   "ease": "out"
+  },
+  {
+   "t": 0.86,
+   "relative": "contact",
+   "pose": {
+    "rootY": 14,
+    "spine": 7,
+    "chest": 10,
+    "head": 9
+   },
+   "add": {
+    "wrR": 8,
+    "elR": -4
+   },
+   "ease": "inOut"
+  },
+  {
+   "t": 1,
+   "relative": "contact",
+   "pose": {
+    "rootY": 10,
+    "rootX": 16,
+    "spine": 4,
+    "chest": 5,
+    "head": 3
+   },
+   "add": {
+    "shR": 6,
+    "elR": 6,
+    "wrR": -6
+   }
+  }
+ ],
+ "side": {
+  "add": {
+   "fLx": 60,
+   "fRx": -40
+  }
+ }
+}

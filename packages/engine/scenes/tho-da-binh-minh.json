@@ -1,0 +1,40 @@
+{
+  "durationSec": 12,
+  "character": {
+    "ref": "ahmose",
+    "x": 430
+  },
+  "background": {
+    "mood": "dawn"
+  },
+  "block": {
+    "x": 720
+  },
+  "timeline": [
+    {
+      "type": "say",
+      "start": 0,
+      "end": 3.4,
+      "text": "Trời mới sáng là phải bắt tay vào việc.",
+      "gesture": "side"
+    },
+    {
+      "type": "hammer",
+      "start": 3.5,
+      "end": 6.2,
+      "caption": "Hai nhát thử để nghe tiếng đá…"
+    },
+    {
+      "type": "say",
+      "start": 6.4,
+      "end": 9.2,
+      "text": "Tiếng đục mà đanh thế này là đá tốt.",
+      "gesture": "open"
+    },
+    {
+      "type": "hammer",
+      "start": 9.3,
+      "end": 12
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "write",
+  "description": "Writing on a papyrus sheet: left hand holds the sheet, right hand moves the reed pen along the lines, head down.",
+  "frames": 90,
+  "loop": true,
+  "requires": {"prop": "papyrus"},
+  "look": [0, 9],
+  "constraints": [
+    {"limb": "L", "target": "sheet", "offset": [-128, 20], "wrist": -20},
+    {"limb": "R", "target": "pen", "wrist": 15}
+  ],
+  "keys": [
+    {"t": 0, "pose": {"chest": 2, "head": 9}, "ease": "inOut"},
+    {"t": 0.5, "pose": {"spine": 1.5, "chest": 2, "head": 11}, "ease": "inOut"}
+  ]
+}

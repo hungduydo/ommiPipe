@@ -1,0 +1,9 @@
+{
+  "id": "talk-side",
+  "description": "Talk gesture overlay: left arm opened to the side, shoulder slightly raised. Used by 'say' with gesture 'side'.",
+  "frames": 1,
+  "loop": false,
+  "overlay": ["shL", "elL", "wrL", "clavL"],
+  "beat": {"elL": 10, "wrL": 10},
+  "keys": [{"t": 0, "pose": {"shL": 38, "elL": 88, "wrL": -20, "clavL": 4}}]
+}

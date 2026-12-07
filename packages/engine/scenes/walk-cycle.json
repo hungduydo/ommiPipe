@@ -1,0 +1,7 @@
+{
+  "durationSec": 3,
+  "background": {"preset": "giza", "mood": "day"},
+  "block": {"show": false},
+  "cast": [{"ref": "hapi", "x": 200, "ground": 1760, "scale": 0.8, "main": true, "prop": "none"}],
+  "timeline": [{"type": "walk", "start": 0, "end": 3}]
+}

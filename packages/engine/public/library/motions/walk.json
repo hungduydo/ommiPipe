@@ -1,0 +1,378 @@
+{
+ "id": "walk",
+ "description": "Walk cycle moving to screen right (flip the actor to walk left). Stance foot slides back exactly at the travel speed (fLx ±26 over half a cycle = 15 frames × 3.5 px) so it stays planted; the swing foot lifts; hips sway and bob; arms swing opposite to the legs.",
+ "frames": 30,
+ "loop": true,
+ "travel": 3.5,
+ "keys": [
+  {
+   "t": 0,
+   "pose": {
+    "fLx": 26,
+    "fRx": -26,
+    "rootY": 6,
+    "rootX": -6,
+    "spine": 2,
+    "shL": 24,
+    "elL": -14,
+    "shR": -40,
+    "elR": 14
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.25,
+   "pose": {
+    "fLx": 0,
+    "fRx": 0,
+    "fRy": 46,
+    "rootY": -10,
+    "rootX": 0,
+    "spine": 2,
+    "shL": 10,
+    "shR": -20
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.5,
+   "pose": {
+    "fLx": -26,
+    "fRx": 26,
+    "rootY": 6,
+    "rootX": 6,
+    "spine": 2,
+    "shL": -8,
+    "elL": -14,
+    "shR": -2,
+    "elR": 14
+   },
+   "ease": "linear"
+  },
+  {
+   "t": 0.75,
+   "pose": {
+    "fLx": 0,
+    "fLy": 46,
+    "fRx": 0,
+    "rootY": -10,
+    "rootX": 0,
+    "spine": 2,
+    "shL": 10,
+    "shR": -20
+   },
+   "ease": "linear"
+  }
+ ],
+ "defaultView": "side",
+ "side": {
+  "frames": 32,
+  "travel": 12,
+  "keys": [
+   {
+    "t": 0.0,
+    "pose": {
+     "fLx": 93.2,
+     "fLy": 0.0,
+     "fRx": -54.8,
+     "fRy": 0.0,
+     "rootY": 11.2,
+     "spine": 4,
+     "head": -2.4,
+     "shL": -24.0,
+     "elL": 14,
+     "shR": -24.0,
+     "elR": -30.0,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.0625,
+    "pose": {
+     "fLx": 69.2,
+     "fLy": 0.0,
+     "fRx": -78.8,
+     "fRy": 0.0,
+     "rootY": 13.9,
+     "spine": 4,
+     "head": -2.4,
+     "shL": -22.2,
+     "elL": 14,
+     "shR": -22.2,
+     "elR": -28.8,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.125,
+    "pose": {
+     "fLx": 45.2,
+     "fLy": 0.0,
+     "fRx": -91.0,
+     "fRy": 12.6,
+     "rootY": 13.1,
+     "spine": 4,
+     "head": -2.4,
+     "shL": -17.0,
+     "elL": 14,
+     "shR": -17.0,
+     "elR": -25.3,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.1875,
+    "pose": {
+     "fLx": 21.2,
+     "fLy": 0.0,
+     "fRx": -67.1,
+     "fRy": 50.9,
+     "rootY": 9.3,
+     "spine": 4,
+     "head": -2.4,
+     "shL": -9.2,
+     "elL": 14,
+     "shR": -9.2,
+     "elR": -20.1,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.25,
+    "pose": {
+     "fLx": -2.8,
+     "fLy": 0.0,
+     "fRx": -22.1,
+     "fRy": 76.4,
+     "rootY": 4.8,
+     "spine": 4,
+     "head": -2.4,
+     "shL": -0.0,
+     "elL": 14,
+     "shR": -0.0,
+     "elR": -14.0,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.3125,
+    "pose": {
+     "fLx": -26.8,
+     "fLy": 0.0,
+     "fRx": 33.3,
+     "fRy": 76.7,
+     "rootY": 2.1,
+     "spine": 4,
+     "head": -2.4,
+     "shL": 9.2,
+     "elL": 20.1,
+     "shR": 9.2,
+     "elR": -14,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.375,
+    "pose": {
+     "fLx": -50.8,
+     "fLy": 0.0,
+     "fRx": 86.0,
+     "fRy": 51.5,
+     "rootY": 2.9,
+     "spine": 4,
+     "head": -2.4,
+     "shL": 17.0,
+     "elL": 25.3,
+     "shR": 17.0,
+     "elR": -14,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.4375,
+    "pose": {
+     "fLx": -74.8,
+     "fLy": 0.0,
+     "fRx": 123.6,
+     "fRy": 13.3,
+     "rootY": 6.7,
+     "spine": 4,
+     "head": -2.4,
+     "shL": 22.2,
+     "elL": 28.8,
+     "shR": 22.2,
+     "elR": -14,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.5,
+    "pose": {
+     "fLx": -98.8,
+     "fLy": 0.0,
+     "fRx": 137.2,
+     "fRy": 0.0,
+     "rootY": 11.2,
+     "spine": 4,
+     "head": -2.4,
+     "shL": 24.0,
+     "elL": 30.0,
+     "shR": 24.0,
+     "elR": -14,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.5625,
+    "pose": {
+     "fLx": -122.8,
+     "fLy": 0.0,
+     "fRx": 113.2,
+     "fRy": 0.0,
+     "rootY": 13.9,
+     "spine": 4,
+     "head": -2.4,
+     "shL": 22.2,
+     "elL": 28.8,
+     "shR": 22.2,
+     "elR": -14,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.625,
+    "pose": {
+     "fLx": -135.0,
+     "fLy": 12.6,
+     "fRx": 89.2,
+     "fRy": 0.0,
+     "rootY": 13.1,
+     "spine": 4,
+     "head": -2.4,
+     "shL": 17.0,
+     "elL": 25.3,
+     "shR": 17.0,
+     "elR": -14,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.6875,
+    "pose": {
+     "fLx": -111.1,
+     "fLy": 50.9,
+     "fRx": 65.2,
+     "fRy": 0.0,
+     "rootY": 9.3,
+     "spine": 4,
+     "head": -2.4,
+     "shL": 9.2,
+     "elL": 20.1,
+     "shR": 9.2,
+     "elR": -14,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.75,
+    "pose": {
+     "fLx": -66.1,
+     "fLy": 76.4,
+     "fRx": 41.2,
+     "fRy": 0.0,
+     "rootY": 4.8,
+     "spine": 4,
+     "head": -2.4,
+     "shL": 0.0,
+     "elL": 14.0,
+     "shR": 0.0,
+     "elR": -14,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.8125,
+    "pose": {
+     "fLx": -10.7,
+     "fLy": 76.7,
+     "fRx": 17.2,
+     "fRy": 0.0,
+     "rootY": 2.1,
+     "spine": 4,
+     "head": -2.4,
+     "shL": -9.2,
+     "elL": 14,
+     "shR": -9.2,
+     "elR": -20.1,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.875,
+    "pose": {
+     "fLx": 42.0,
+     "fLy": 51.5,
+     "fRx": -6.8,
+     "fRy": 0.0,
+     "rootY": 2.9,
+     "spine": 4,
+     "head": -2.4,
+     "shL": -17.0,
+     "elL": 14,
+     "shR": -17.0,
+     "elR": -25.3,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   },
+   {
+    "t": 0.9375,
+    "pose": {
+     "fLx": 79.6,
+     "fLy": 13.3,
+     "fRx": -30.8,
+     "fRy": 0.0,
+     "rootY": 6.7,
+     "spine": 4,
+     "head": -2.4,
+     "shL": -22.2,
+     "elL": 14,
+     "shR": -22.2,
+     "elR": -28.8,
+     "wrL": 8,
+     "wrR": -8
+    },
+    "ease": "linear"
+   }
+  ]
+ }
+}

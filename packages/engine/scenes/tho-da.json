@@ -1,0 +1,29 @@
+{
+  "durationSec": 11,
+  "character": {
+    "ref": "hapi",
+    "x": 450
+  },
+  "timeline": [
+    {
+      "type": "say",
+      "start": 0,
+      "end": 3.1,
+      "text": "Ngồi xuống đây, lính mới.",
+      "gesture": "open"
+    },
+    {
+      "type": "say",
+      "start": 3.2,
+      "end": 6.5,
+      "text": "Đá Tura trắng nhất Ai Cập… và cũng cứng đầu nhất.",
+      "gesture": "side"
+    },
+    {
+      "type": "hammer",
+      "start": 6.55,
+      "end": 11,
+      "caption": "Đập đúng thớ đá, nó sẽ tự tách ra."
+    }
+  ]
+}

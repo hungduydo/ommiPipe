@@ -1,0 +1,161 @@
+{
+ "id": "jump",
+ "description": "Jump in place: crouch (anticipation), take-off with arms up, tuck at the apex, squash on landing, recover.",
+ "frames": 40,
+ "loop": true,
+ "keys": [
+  {
+   "t": 0,
+   "pose": {},
+   "ease": "inOut"
+  },
+  {
+   "t": 0.18,
+   "pose": {
+    "rootY": 70,
+    "spine": 8,
+    "chest": 6,
+    "head": -6,
+    "shL": 35,
+    "elL": 10,
+    "shR": -35,
+    "elR": -10
+   },
+   "ease": "in"
+  },
+  {
+   "t": 0.32,
+   "pose": {
+    "rootY": -60,
+    "spine": -2,
+    "shL": 150,
+    "elL": 10,
+    "shR": -150,
+    "elR": -10,
+    "fLy": 10,
+    "fRy": 10
+   },
+   "ease": "out"
+  },
+  {
+   "t": 0.5,
+   "pose": {
+    "rootY": -200,
+    "spine": -3,
+    "shL": 160,
+    "shR": -160,
+    "fLx": 10,
+    "fLy": 90,
+    "fRx": -10,
+    "fRy": 90
+   },
+   "ease": "in"
+  },
+  {
+   "t": 0.72,
+   "pose": {
+    "rootY": 60,
+    "spine": 8,
+    "chest": 5,
+    "shL": 40,
+    "shR": -40
+   },
+   "ease": "out"
+  },
+  {
+   "t": 0.85,
+   "pose": {
+    "rootY": 10,
+    "spine": 2,
+    "shL": 15,
+    "shR": -25
+   },
+   "ease": "inOut"
+  }
+ ],
+ "side": {
+  "keys": [
+   {
+    "t": 0,
+    "pose": {
+     "shL": 4,
+     "elL": 14,
+     "shR": -4,
+     "elR": -14
+    },
+    "ease": "inOut"
+   },
+   {
+    "t": 0.18,
+    "pose": {
+     "rootY": 80,
+     "spine": 22,
+     "head": -14,
+     "shL": -45,
+     "elL": 10,
+     "shR": 45,
+     "elR": -10
+    },
+    "ease": "in"
+   },
+   {
+    "t": 0.32,
+    "pose": {
+     "rootY": -60,
+     "spine": 6,
+     "shL": 150,
+     "elL": 10,
+     "shR": -150,
+     "elR": -10,
+     "fLx": -10,
+     "fLy": 30,
+     "fRx": -10,
+     "fRy": 30
+    },
+    "ease": "out"
+   },
+   {
+    "t": 0.5,
+    "pose": {
+     "rootY": -200,
+     "spine": 14,
+     "head": -6,
+     "shL": 110,
+     "elL": 30,
+     "shR": -110,
+     "elR": -30,
+     "fLx": 70,
+     "fLy": 330,
+     "fRx": 50,
+     "fRy": 320
+    },
+    "ease": "in"
+   },
+   {
+    "t": 0.72,
+    "pose": {
+     "rootY": 80,
+     "spine": 22,
+     "head": -10,
+     "shL": 50,
+     "elL": 20,
+     "shR": -50,
+     "elR": -20
+    },
+    "ease": "out"
+   },
+   {
+    "t": 0.85,
+    "pose": {
+     "rootY": 12,
+     "spine": 4,
+     "shL": 6,
+     "elL": 14,
+     "shR": -6,
+     "elR": -14
+    },
+    "ease": "inOut"
+   }
+  ]
+ }
+}

@@ -1,0 +1,25 @@
+{
+  "durationSec": 7.685,
+  "timeline": [
+    {
+      "type": "idle",
+      "start": 0.0,
+      "end": 5.185
+    },
+    {
+      "type": "idle",
+      "start": 5.185,
+      "end": 7.685,
+      "caption": "Nguồn: Nhật ký Merer (Papyrus Jarf A, B), tìm thấy năm 2013"
+    }
+  ],
+  "narration": [
+    {
+      "start": 0.2,
+      "end": 4.885,
+      "text": "Và kim tự tháp khi ấy có một cái tên: Chân trời của Khufu."
+    }
+  ],
+  "set": "giza-wide-sunset",
+  "cast": []
+}

@@ -1,0 +1,8 @@
+{
+  "id": "tura-quarry-dawn",
+  "description": "Tura limestone quarry at dawn: stepped white cliff faces, cut blocks lying around, a work block in front. Opens on a close-up of the block and pulls back to a medium shot.",
+  "background": {"preset": "quarry", "mood": "dawn"},
+  "block": {"show": true, "x": 735},
+  "camera": {"from": {"zoom": 1.7, "x": 830, "y": 1230}, "to": {"zoom": 1.0, "x": 540, "y": 1150}},
+  "slots": {"main": {"x": 450}}
+}

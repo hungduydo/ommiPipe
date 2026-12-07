@@ -1,0 +1,21 @@
+# Paths removed from every commit when the engine history is imported into the public repo (nuoikenh#69).
+# One path or directory prefix per line (trailing slash = directory), for `git filter-repo --invert-paths --paths-from-file`.
+# Written by nuoikenh#75 (D40). No renames of these paths exist (`git log --all -M --name-status | grep ^R` is empty).
+
+# Retired PNG-rig prototype: the owner's character sheet and parts cut from it (rights not confirmed)
+assets/rig/
+public/rig/
+tools/extract_parts.py
+tools/segment.py
+
+# Sound files with no recorded source (none cleared by the BA)
+public/buzz.wav
+public/chisel.wav
+public/drone.wav
+public/heartbeat.wav
+public/hit.wav
+public/notif.wav
+public/ring.wav
+public/tick.wav
+public/water.wav
+public/wind.wav

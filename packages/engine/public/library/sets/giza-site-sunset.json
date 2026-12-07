@@ -1,0 +1,8 @@
+{
+  "id": "giza-site-sunset",
+  "description": "Giza construction site at sunset: pyramids on the horizon, god rays, a stone block to work on. Slow push-in.",
+  "background": {"preset": "giza", "mood": "sunset"},
+  "block": {"show": true, "x": 735},
+  "camera": {"from": {"zoom": 1.0, "x": 540, "y": 1150}, "to": {"zoom": 1.08, "x": 540, "y": 1150}},
+  "slots": {"main": {"x": 450}}
+}

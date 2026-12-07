@@ -1,0 +1,9 @@
+{
+  "id": "talk-open",
+  "description": "Talk gesture overlay: left palm open in front of the chest, pulsing on syllables. Used by 'say' with gesture 'open'.",
+  "frames": 1,
+  "loop": false,
+  "overlay": ["shL", "elL", "wrL", "chest"],
+  "beat": {"elL": 12, "wrL": 10},
+  "keys": [{"t": 0, "pose": {"shL": 18, "elL": 100, "wrL": -20, "chest": -2}}]
+}
