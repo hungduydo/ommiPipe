@@ -5,3 +5,10 @@ packages:
   # folds it into the workspace (ADR-020). CI: .github/workflows/engine.yml.
   - '!packages/engine'
   - tools/*
+# Install scripts stay off: esbuild (drizzle-kit) uses its prebuilt platform package, and ssh2,
+# cpu-features and protobufjs (Testcontainers' Docker client) have pure-JS fallbacks.
+allowBuilds:
+  cpu-features: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false

@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: Drizzle schema and the first migration (`0000_cross_cutting`) with the cross-cutting tables
+  `policy_keys`, `policy_config` (append-only versions, view `policy_config_current`), `cost_ledger`,
+  `legal_holds` and `audit_log` (data-model.md §11). The six policy keys from §11.1 are seeded. The `app`
+  role can only select and insert; policy changes, hold releases and the audit purge go through
+  `set_policy`, `release_legal_hold` and `retention_audit_purge`. (nuoikenh#71)
+- `migrate` Compose service: a one-shot run of pending migrations before `api` and `worker`. (nuoikenh#71)
+- `worker`: pg-boss with a sample cron job (`system.cron_check`, every minute, once however many workers
+  run) and the retention-job framework with `retention.audit` (NFR row 11). (nuoikenh#71)
+- Integration suites on a real Postgres in Testcontainers for `db` and `worker`, and a unit test that fails
+  when `schema.ts` and the migrations disagree. (nuoikenh#71)
 - `packages/engine`: the Canvas video engine imported from `pov-animation` with its history, after the D40 rewrite
   (rig material and unsourced sounds removed from every commit, emails mapped to the owner's noreply address).
   It keeps its own npm toolchain and stays outside the pnpm workspace and the app image until nuoikenh#49.

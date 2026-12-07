@@ -1,0 +1,81 @@
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { runMigrations } from '../../src/index.js';
+import { createTestDatabase, type TestDatabase } from '../../src/testing.js';
+
+// Everything a migration can create in the public schema, as one comparable list.
+const SCHEMA_SNAPSHOT = `
+  select 'table ' || table_name || ' ' || string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' order by ordinal_position)
+    from information_schema.columns where table_schema = 'public' group by table_name
+  union all
+  select 'constraint ' || conrelid::regclass || ' ' || conname || ' ' || pg_get_constraintdef(oid)
+    from pg_constraint where connamespace = 'public'::regnamespace
+  union all
+  select 'index ' || indexname || ' ' || indexdef from pg_indexes where schemaname = 'public'
+  union all
+  select 'function ' || p.oid::regprocedure || ' ' || md5(pg_get_functiondef(p.oid))
+    from pg_proc p where p.pronamespace = 'public'::regnamespace
+  union all
+  select 'grant ' || table_name || ' ' || grantee || ' ' || privilege_type
+    from information_schema.role_table_grants where table_schema = 'public' and grantee = 'app'
+  union all
+  select 'row policy_config ' || key || ' v' || version || ' ' || value::text from policy_config
+  union all
+  select 'rows audit_log ' || count(*) from audit_log
+  order by 1`;
+
+describe('migrations', () => {
+  let db: TestDatabase;
+  beforeAll(async () => {
+    db = await createTestDatabase(inject('postgresUrl'), { migrate: false });
+  });
+  afterAll(() => db.drop());
+
+  it('create the five tables, the view and the three functions on an empty database', async () => {
+    await runMigrations(db.pool);
+    const tables = await db.pool.query<{ table_name: string; table_type: string }>(
+      `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
+    );
+    expect(tables.rows).toEqual([
+      { table_name: 'audit_log', table_type: 'BASE TABLE' },
+      { table_name: 'cost_ledger', table_type: 'BASE TABLE' },
+      { table_name: 'legal_holds', table_type: 'BASE TABLE' },
+      { table_name: 'policy_config', table_type: 'BASE TABLE' },
+      { table_name: 'policy_config_current', table_type: 'VIEW' },
+      { table_name: 'policy_keys', table_type: 'BASE TABLE' },
+    ]);
+    const functions = await db.pool.query<{ name: string; secdef: boolean }>(
+      `select proname as name, prosecdef as secdef from pg_proc where pronamespace = 'public'::regnamespace order by 1`,
+    );
+    expect(functions.rows).toEqual([
+      { name: 'release_legal_hold', secdef: true },
+      { name: 'retention_audit_purge', secdef: true },
+      { name: 'set_policy', secdef: true },
+    ]);
+  });
+
+  it('seed the six policy keys from data-model §11.1, each change logged', async () => {
+    const current = await db.pool.query<{ key: string; value: number; version: number }>(
+      'select key, value, version from policy_config_current order by key',
+    );
+    expect(current.rows).toEqual([
+      { key: 'collision.band_low', value: 0.6, version: 1 },
+      { key: 'collision.same_platform', value: 0.84, version: 1 },
+      { key: 'dedupe.source_near_duplicate', value: 0.88, version: 1 },
+      { key: 'history.channel_repeat', value: 0.84, version: 1 },
+      { key: 'history.window_days', value: 90, version: 1 },
+      { key: 'retention.audit_months', value: 24, version: 1 },
+    ]);
+    const logged = await db.pool.query(`select 1 from audit_log where action = 'policy.changed' and actor_kind = 'system'`);
+    expect(logged.rowCount).toBe(6);
+  });
+
+  it('change nothing when run again', async () => {
+    const before = await db.pool.query(SCHEMA_SNAPSHOT);
+    await runMigrations(db.pool);
+    const after = await db.pool.query(SCHEMA_SNAPSHOT);
+    expect(after.rows).toEqual(before.rows);
+    expect(before.rows.length).toBeGreaterThan(50);
+    const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
+    expect(applied.rows[0]).toEqual({ n: 1 });
+  });
+});
