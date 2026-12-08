@@ -1,5 +1,6 @@
 export { createDb, type Db } from './client.js';
 export { checkDatabase, type DbHealth, type Queryable } from './health.js';
+export { urlSha256 } from './library.js';
 export {
   DatabaseLoginError,
   PGBOSS_SCHEMA,

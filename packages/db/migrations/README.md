@@ -27,4 +27,5 @@ Tech Lead agrees otherwise (`test/integration/privileges.test.ts`).
    `pnpm --filter @nuoikenh/db test:integration` runs the migrations on a real Postgres. It needs Docker.
 
 `0000_cross_cutting` is migration 0001 of nuoikenh#71. Drizzle numbers files from 0000. `0001_runtime_role`
-(nuoikenh#78) is hand-written (`--custom`).
+(nuoikenh#78) is hand-written (`--custom`). `0002_core_library` (nuoikenh#73) holds the shared library tables
+`sources` and `assets` and the enums of data-model §3 that later slices use.

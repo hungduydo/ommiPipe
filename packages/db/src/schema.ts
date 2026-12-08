@@ -1,11 +1,14 @@
 /**
- * Drizzle schema for the cross-cutting tables (nuoikenh#71, data-model.md §11). drizzle-kit
+ * Drizzle schema: the cross-cutting tables (nuoikenh#71, data-model.md §11) and the shared library
+ * (nuoikenh#73, data-model.md §3 and §10). drizzle-kit
  * generates the table DDL of each migration from this file; the roles, the view, the functions and
  * the seed rows are hand-written SQL at the end of the migration (see migrations/README.md).
  */
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
+  customType,
   index,
   integer,
   jsonb,
@@ -21,6 +24,13 @@ import {
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const notEmpty = (name: string, column: string) => check(name, sql.raw(`${column} <> ''`));
+/** A sha256 digest: exactly 32 bytes. */
+const isSha256 = (name: string, column: string) => check(name, sql.raw(`octet_length(${column}) = 32`));
+/** No null and no empty entry in a text[] column. */
+const noEmptyEntries = (name: string, column: string) =>
+  check(name, sql.raw(`array_position(${column}, NULL) IS NULL AND array_position(${column}, '') IS NULL`));
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 /** One human user in the MVP (D23). Add a value later with `alter type … add value`. */
 export const actorKind = pgEnum('actor_kind', ['owner', 'system', 'job']);
@@ -158,5 +168,92 @@ export const auditLog = pgTable(
     index('audit_log_occurred_at_idx').on(t.occurredAt),
     index('audit_log_channel_occurred_at_idx').on(t.channelId, t.occurredAt),
     index('audit_log_subject_idx').on(t.subjectType, t.subjectId),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Shared library (nuoikenh#73, slice A). Team-level: no scope column in the MVP (ADR-015, D25).
+// Output tables of later slices carry `channel_id` and composite foreign keys
+// `(channel_id, x_id) → (channel_id, id)` (data-model §10).
+// ---------------------------------------------------------------------------------------------
+
+/** Rights classification of a source or an asset (BA rule 1). Used by `rights_decisions` (slice B). */
+export const rightsClass = pgEnum('rights_class', ['OWNED', 'LICENSED', 'FACT', 'THIRD_PARTY', 'UNKNOWN']);
+/** Disputed, missing or revoked evidence is `ineligible`. Slice B. */
+export const rightsVerdict = pgEnum('rights_verdict', ['eligible', 'ineligible']);
+/** Why a decision has no `valid_until`; `unresolved` blocks reuse (BA rule 5). Slice B. */
+export const noExpiryReason = pgEnum('no_expiry_reason', ['reviewed_open_ended', 'unresolved']);
+/** MVP platforms only (D31); extend with `alter type … add value`. */
+export const platform = pgEnum('platform', ['facebook', 'threads', 'youtube']);
+/** Outcome of one publish attempt. Slice D. */
+export const attemptOutcome = pgEnum('attempt_outcome', ['pending', 'succeeded', 'failed', 'uncertain']);
+/** Kinds of `publication_events`. Slice D. */
+export const pubEventKind = pgEnum('pub_event_kind', [
+  'confirmed',
+  'deletion_confirmed',
+  'observed_forbidden',
+  'observed_timeout',
+  'reconciled',
+  'rights_hold',
+]);
+
+/** data-model §10: the kinds an asset may have. */
+export const ASSET_KINDS = ['image', 'video', 'audio', 'font', 'logo', 'template', 'character', 'set', 'prop'] as const;
+export type AssetKind = (typeof ASSET_KINDS)[number];
+
+/**
+ * A source a claim can cite. Insert-only for the app. The app stores the URL in the canonical form
+ * it wants deduplicated and sets `url_sha256` with `urlSha256()`; a check rejects a hash that does
+ * not match the URL, so the duplicate key cannot disagree with the stored URL. (A generated column
+ * is not possible: `convert_to` is not immutable.)
+ */
+export const sources = pgTable(
+  'sources',
+  {
+    /** The app supplies a UUID v7, so ids sort by time. */
+    id: uuid('id').primaryKey().defaultRandom(),
+    url: text('url'),
+    urlSha256: bytea('url_sha256'),
+    contentSha256: bytea('content_sha256'),
+    originator: text('originator'),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }),
+    /** Unknown evidence is recorded here, never guessed (data-model §1). Any gap blocks reuse. */
+    provenanceGaps: text('provenance_gaps').array().notNull().default(sql`'{}'::text[]`),
+    createdAt: createdAt(),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    unique('sources_url_sha256_unique').on(t.urlSha256),
+    check('sources_url_not_blank', sql`url IS NULL OR url ~ '\\S'`),
+    check('sources_url_sha256_matches_url', sql`url_sha256 IS NOT DISTINCT FROM sha256(convert_to(url, 'UTF8'))`),
+    isSha256('sources_content_sha256_length', 'content_sha256'),
+    check('sources_originator_not_blank', sql`originator IS NULL OR originator ~ '\\S'`),
+    noEmptyEntries('sources_provenance_gaps_entries', 'provenance_gaps'),
+  ],
+);
+
+/** A media file in object storage, deduplicated by content hash. Insert-only for the app. */
+export const assets = pgTable(
+  'assets',
+  {
+    /** The app supplies a UUID v7, so ids sort by time. */
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').$type<AssetKind>().notNull(),
+    storageKey: text('storage_key').notNull(),
+    sha256: bytea('sha256').notNull(),
+    originator: text('originator'),
+    c2paPresent: boolean('c2pa_present'),
+    /** Unknown evidence is recorded here, never guessed (data-model §1). Any gap blocks reuse. */
+    provenanceGaps: text('provenance_gaps').array().notNull().default(sql`'{}'::text[]`),
+    createdAt: createdAt(),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    unique('assets_sha256_unique').on(t.sha256),
+    check('assets_kind_known', sql.raw(`kind IN (${ASSET_KINDS.map((k) => `'${k}'`).join(', ')})`)),
+    check('assets_storage_key_not_blank', sql`storage_key ~ '\\S'`),
+    isSha256('assets_sha256_length', 'sha256'),
+    check('assets_originator_not_blank', sql`originator IS NULL OR originator ~ '\\S'`),
+    noEmptyEntries('assets_provenance_gaps_entries', 'provenance_gaps'),
   ],
 );
