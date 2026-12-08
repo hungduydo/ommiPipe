@@ -113,6 +113,12 @@ docker compose --profile backup logs --tail 5 backup
 
 **Restore on a second machine** (monthly drill, or for real)
 
+Rules (nuoikenh#79): the dump keeps owners and grants, so the target's owner login must have **the same name as the
+source's** (`POSTGRES_USER`, `nuoikenh` by default) and be a superuser. `restore.sh` checks both before it changes
+anything, then creates the `app` and `app_rw` roles (`ops/backup/roles.sql`) and restores. The target database must
+be empty: to restore again, drop and create the database (the roles stay). Backups taken before nuoikenh#79 have no
+grants and are not restorable; `restore.sh` refuses them.
+
 1. Clone the repo, `pnpm i`, then start an empty database: `docker compose up -d --wait postgres`.
    For a real restore, stop `api` and `worker` first so nothing writes during the restore.
 2. Put the age private key in a file the container can read (for example `./restore-key.txt`, mode 600, never committed).
@@ -129,19 +135,24 @@ docker compose --profile backup logs --tail 5 backup
    ```
 
    It refuses a backup older than 24 h (exit 2). Add `--allow-stale` after `latest` only when that is the best
-   backup there is, and write the data-loss window in the drill record.
-5. Start the stack (`docker compose up -d --wait`), check `/healthz`, and spot-check the newest rows.
-   Known gap since nuoikenh#78: the dump is taken with `--no-owner --no-privileges`, so the restored database has
-   no `app_rw` role, no `app` grants and a `pgboss` schema owned by the owner. `migrate` or the `api` and `worker`
-   then fail at start (they never fall back to the owner). Fixed by nuoikenh#79; until then the restore drill stops
-   at step 5.
+   backup there is, and write the data-loss window in the drill record. Exit 3 means the pre-check failed and the
+   target is untouched: an owner name that differs from the backup's (drop the target, start it again with the right
+   `POSTGRES_USER`, and repeat), a login that is not a superuser, a database that is not empty, or a backup from
+   before nuoikenh#79.
+5. Start the stack (`docker compose up -d --wait`). `migrate` sees every migration as applied and sets the `app_rw`
+   password from `APP_DB_PASSWORD`; then `api` and `worker` log in as `app_rw`. Check `/healthz` and spot-check the
+   newest rows.
 6. Delete the key file. Record the drill: date, backup age, wall time, pass or fail.
 
 **Lifecycle rule** (once per bucket): `docker compose --profile backup run --rm --no-deps backup apply-lifecycle.sh`
 prints the active rule (expire `postgres/` after 30 days).
 
-**Automated check:** `ops/backup/test-roundtrip.sh` runs the whole path against the local stack (marker row → backup →
-restore into a separate empty Postgres → marker found, backup < 24 h old → lifecycle rule present).
+**Automated check:** `ops/backup/test-roundtrip.sh` runs the whole path in its own Compose project (it never touches
+the default stack): seed an audit row, a marker row and a pg-boss job → backup → restore into a fresh Postgres → roles,
+`app` grants and rows are back, `migrate` exits 0, `app_rw` cannot update `audit_log` but can insert, `pgboss` is owned
+by `app_rw`, pg-boss starts and finds the job → a restore into the non-empty database is refused → the same checks
+after a restore into a recreated database with the roles already there → a target with another owner name is refused
+and left untouched → lifecycle rule present.
 
 ## 7. Database logins and the `app_rw` password
 

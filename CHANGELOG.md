@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Backups keep owners and grants, and `restore.sh` brings back the `app` and `app_rw` roles (`ops/backup/roles.sql`)
+  before `pg_restore`, so a restored database runs with the same limited rights. A read-only pre-check stops the
+  restore (exit 3, target untouched) when the target's owner login has another name than the backup's, is not a
+  superuser, or the backup predates this change. `test-roundtrip.sh` now checks the restored roles, grants, `migrate`,
+  the `app_rw` limits, `pgboss` and pg-boss, twice, plus the owner-name refusal, in its own Compose project.
+  (nuoikenh#79)
 - `api` and `worker` log in as `app_rw`, a member of the `app` role, so the database grants apply at runtime: no
   update or delete on the audit tables. Migration `0001_runtime_role` creates the role and the `pgboss` schema it
   owns; `migrate` (owner role) sets its password from the new `APP_DB_PASSWORD`. Both services stop at start on a
