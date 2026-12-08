@@ -9,17 +9,17 @@ change to a channel's review switch, goes to the owner.
 
 ## 0. GitHub settings (optional, deferred by the owner)
 
-The repository is public (D40, ADR-020). On 2026-12-07 the owner pushed it without these settings and deferred
-them (D48). They are optional, and the owner can turn any of them on at any time, on github.com logged in as
-`hungduydo`. Until then the guards are the nuoikenh#69 pre-push gate on the rewritten history (noreply emails only,
-no stripped files, gitleaks clean), CI on every pull request (including `gitleaks` and `commit-emails`), and
-`main-guard` after every push to `main`.
+The repository is public (D40, ADR-020). On 2026-12-07 the owner pushed it without the rest of these settings
+(D48); the two ticked below are on. The others are optional, and the owner can turn any of them on at any time, on
+github.com logged in as `hungduydo`. Until then the guards are the email push block and push protection (both on),
+the nuoikenh#69 pre-push gate on the rewritten history (noreply emails only, no stripped files, gitleaks clean), CI
+on every pull request (including `gitleaks` and `commit-emails`), and `main-guard` after every push to `main`.
 
 **Account → Settings → Emails**
 
 - [ ] "Keep my email addresses private" is on.
-- [ ] "Block command line pushes that expose my email" is on. GitHub then rejects any push that carries a
-      non-noreply email: this is the real guard; the `commit-emails` check is the second one.
+- [x] "Block command line pushes that expose my email" is on, since 2026-12-07 (D48). GitHub then rejects
+      any push that carries a non-noreply email: this is the real guard; the `commit-emails` check is the second one.
 
 **Repository → Settings → General → Pull Requests**
 
@@ -50,7 +50,7 @@ full history locally with no leaks, and every pull request and later push scans 
 **Repository → Settings → Code security** (all free on public repositories)
 
 - [ ] Secret scanning.
-- [ ] Push protection.
+- [x] Push protection, on since 2026-12-07 (D48).
 - [ ] Dependabot alerts.
 - [ ] Dependabot security updates.
 
