@@ -37,11 +37,10 @@ export class DatabaseLoginError extends Error {
 const LOGIN_FAILED = new Set(['28000', '28P01', '3D000']);
 
 /**
- * Called by the api and worker before they start. Throws `DatabaseLoginError` when the login is
- * refused (missing role, wrong password, unknown database), so a bad DATABASE_URL stops the service
- * instead of leaving it running unhealthy. With `restricted`, it also refuses a superuser or the owner
- * of `public`: the services must run as `app_rw` (AC1, AC5). Returns null when the database cannot be
- * reached at all; the caller keeps its usual retry and health behaviour for that case.
+ * One login check. Throws `DatabaseLoginError` when the login is refused (missing role, wrong
+ * password, unknown database). With `restricted`, it also refuses a superuser or the owner of
+ * `public`: the services must run as `app_rw` (AC1, AC5). Returns null when the database cannot be
+ * reached at all, so nothing is known yet: services use `waitForDatabaseLogin`, never this alone.
  */
 export async function verifyDatabaseLogin(db: SqlClient, options: { restricted: boolean }): Promise<DatabaseLogin | null> {
   let login: DatabaseLogin;
@@ -67,4 +66,36 @@ export async function verifyDatabaseLogin(db: SqlClient, options: { restricted: 
     );
   }
   return login;
+}
+
+export interface WaitOptions {
+  restricted: boolean;
+  /** How long to keep trying while the database cannot be reached. Default 60 s. */
+  timeoutMs?: number;
+  /** Called before each retry; for the service log. */
+  onRetry?: (attempt: number, delayMs: number) => void;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+/**
+ * Called by the api and worker before anything else uses the pool (pg-boss included). Repeats
+ * `verifyDatabaseLogin` with backoff (0.5 s doubling to 8 s) while the database cannot be reached,
+ * so a service never runs on an unverified login, for example as the owner while Postgres was down at
+ * start (TL review of nuoikenh#78). Throws `DatabaseLoginError` on a refused or forbidden login, and
+ * after `timeoutMs` without reaching the database; the caller exits 1 and Compose restarts it.
+ */
+export async function waitForDatabaseLogin(db: SqlClient, options: WaitOptions): Promise<DatabaseLogin> {
+  const { timeoutMs = 60_000, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now } = options;
+  const deadline = now() + timeoutMs;
+  for (let attempt = 1; ; attempt++) {
+    const login = await verifyDatabaseLogin(db, { restricted: options.restricted });
+    if (login) return login;
+    const delay = Math.min(500 * 2 ** (attempt - 1), 8_000, deadline - now());
+    if (delay <= 0) {
+      throw new DatabaseLoginError(`database not reachable within ${Math.round(timeoutMs / 1000)} s, so the login could not be verified`);
+    }
+    options.onRetry?.(attempt, delay);
+    await sleep(delay);
+  }
 }

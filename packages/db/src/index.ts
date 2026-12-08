@@ -6,6 +6,7 @@ export {
   RUNTIME_ROLE,
   setRuntimePassword,
   verifyDatabaseLogin,
+  waitForDatabaseLogin,
   type DatabaseLogin,
 } from './login.js';
 export { migrationsFolder, runMigrations } from './migrate.js';

@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/node';
-import { checkDatabase, createPool, DatabaseLoginError, verifyDatabaseLogin } from '@nuoikenh/db';
+import { checkDatabase, createPool, DatabaseLoginError, waitForDatabaseLogin } from '@nuoikenh/db';
 import { buildApp } from './app.js';
 import { loadApiEnv } from './env.js';
 
@@ -15,11 +15,14 @@ const pool = createPool(env.DATABASE_URL, {
 });
 Sentry.setupFastifyErrorHandler(app);
 
-// A refused login (missing role, wrong password) or, in production, the owner role stops the api
-// here: it never falls back to another role (nuoikenh#78, AC5).
+// Nothing uses the pool before the login is verified (nuoikenh#78, AC5): the api does not listen
+// until then. A refused login, the owner role in production, or no database within 60 s stops it.
 try {
-  const login = await verifyDatabaseLogin(pool, { restricted: env.NODE_ENV === 'production' });
-  app.log.info({ user: login?.user ?? 'unknown: database not reachable yet' }, 'database login');
+  const login = await waitForDatabaseLogin(pool, {
+    restricted: env.NODE_ENV === 'production',
+    onRetry: (attempt, delayMs) => app.log.warn({ attempt, delayMs }, 'database not reachable, login not verified yet'),
+  });
+  app.log.info({ user: login.user }, 'database login');
 } catch (error) {
   if (!(error instanceof DatabaseLoginError)) throw error;
   app.log.error({ code: error.code }, error.message);

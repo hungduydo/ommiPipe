@@ -1,6 +1,6 @@
 import { hostname } from 'node:os';
 import * as Sentry from '@sentry/node';
-import { checkDatabase, createPool, DatabaseLoginError, verifyDatabaseLogin } from '@nuoikenh/db';
+import { checkDatabase, createPool, DatabaseLoginError, waitForDatabaseLogin } from '@nuoikenh/db';
 import { PgBoss } from 'pg-boss';
 import { bossStorage } from './boss.js';
 import { createHealthServer, evaluateHealth, type Heartbeat } from './health.js';
@@ -16,11 +16,14 @@ const pool = createPool(env.DATABASE_URL, {
   onError: (error) => log('error', 'idle database client error', { err: error.message }),
 });
 
-// A refused login (missing role, wrong password) or, in production, the owner role stops the worker
-// here: it never falls back to another role (nuoikenh#78, AC5).
+// Nothing uses the pool before the login is verified (nuoikenh#78, AC5). A refused login, the
+// owner role in production, or no database within 60 s stops the worker; Compose restarts it.
 try {
-  const login = await verifyDatabaseLogin(pool, { restricted: env.NODE_ENV === 'production' });
-  log('info', 'database login', { user: login?.user ?? 'unknown: database not reachable yet' });
+  const login = await waitForDatabaseLogin(pool, {
+    restricted: env.NODE_ENV === 'production',
+    onRetry: (attempt, delayMs) => log('warn', 'database not reachable, login not verified yet', { attempt, delayMs }),
+  });
+  log('info', 'database login', { user: login.user });
 } catch (error) {
   if (!(error instanceof DatabaseLoginError)) throw error;
   log('error', error.message, { code: error.code });

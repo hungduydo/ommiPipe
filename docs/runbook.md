@@ -133,7 +133,8 @@ docker compose --profile backup logs --tail 5 backup
 5. Start the stack (`docker compose up -d --wait`), check `/healthz`, and spot-check the newest rows.
    Known gap since nuoikenh#78: the dump is taken with `--no-owner --no-privileges`, so the restored database has
    no `app_rw` role, no `app` grants and a `pgboss` schema owned by the owner. `migrate` or the `api` and `worker`
-   then fail at start (they never fall back to the owner). The fix is with the TL on nuoikenh#78.
+   then fail at start (they never fall back to the owner). Fixed by nuoikenh#79; until then the restore drill stops
+   at step 5.
 6. Delete the key file. Record the drill: date, backup age, wall time, pass or fail.
 
 **Lifecycle rule** (once per bucket): `docker compose --profile backup run --rm --no-deps backup apply-lifecycle.sh`
