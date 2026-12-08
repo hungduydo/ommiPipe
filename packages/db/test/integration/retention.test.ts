@@ -2,8 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'v
 import { purgeAuditLog } from '../../src/index.js';
 import { createTestDatabase, type TestDatabase } from '../../src/testing.js';
 
-// The fake clock is anchored to the real time, because set_policy and release_legal_hold stamp their
-// own audit rows with now(). Rows the tests place are at least a day from the cutoff.
+// The fake clock is anchored to the real time: the purge refuses a clock in the future, and
+// set_policy and release_legal_hold stamp their own audit rows with now(). Rows the tests place are
+// in the past, at least a day from the cutoff.
+const BAD_PARAMETER = '22023'; // invalid_parameter_value
 const day = 86_400_000;
 const NOW = new Date();
 const CUTOFF = new Date(NOW);
@@ -59,9 +61,9 @@ describe('retention.audit (retention_audit_purge on a fake clock)', () => {
     await row('expired', new Date(CUTOFF.getTime() - day), { subjectId: 'p2' });
     const released = await hold({ subject_type: 'post', subject_id: 'p1' });
     await db.pool.query(`select release_legal_hold($1, 'owner', 'dispute closed')`, [released.rows[0]!.id]);
-    // A hold cannot be created with `until` in the past, so the clock moves past it instead.
-    await hold({ subject_type: 'post', subject_id: 'p2', until: new Date(NOW.getTime() + day) });
-    expect(await purgeAuditLog(db.pool, new Date(NOW.getTime() + 2 * day))).toBe(2);
+    // `until` must be after `created_at`, so the expired hold is placed in the past as a whole.
+    await hold({ subject_type: 'post', subject_id: 'p2', created_at: new Date(NOW.getTime() - 3 * day), until: new Date(NOW.getTime() - day) });
+    expect(await purgeAuditLog(db.pool, NOW)).toBe(2);
     expect(await left()).toEqual([]);
   });
 
@@ -102,14 +104,68 @@ describe('retention.audit (retention_audit_purge on a fake clock)', () => {
     expect(Math.abs(new Date(run.details.cutoff as string).getTime() - CUTOFF.getTime())).toBeLessThan(3 * day);
   });
 
-  it('follows the retention.audit_months policy', async () => {
-    await row('13-months', new Date(NOW.getTime() - 400 * day));
-    await db.pool.query(`select set_policy('retention.audit_months', '12', 'owner', 'owner', 'test a shorter window')`);
+  const setMonths = (months: number, reason: string) =>
+    db.pool.query(`select set_policy('retention.audit_months', $1, 'owner', 'owner', $2)`, [JSON.stringify(months), reason]);
+  const count = async () => (await db.pool.query<{ n: number }>('select count(*)::int as n from audit_log')).rows[0]!.n;
+
+  it('follows a longer retention.audit_months policy', async () => {
+    await row('30-months', new Date(NOW.getTime() - 30 * 31 * day));
+    await row('40-months', new Date(NOW.getTime() - 40 * 31 * day));
+    await setMonths(36, 'test a longer window');
     try {
       expect(await purgeAuditLog(db.pool, NOW)).toBe(1);
+      expect(await left()).toEqual(['30-months']);
     } finally {
-      await db.pool.query(`select set_policy('retention.audit_months', '24', 'owner', 'owner', 'back to 24')`);
+      await setMonths(24, 'back to 24');
     }
+  });
+
+  it('refuses a clock in the future and deletes nothing', async () => {
+    await row('old', new Date(CUTOFF.getTime() - day));
+    await row('recent', new Date(NOW.getTime() - day));
+    const before = await count();
+    await expect(purgeAuditLog(db.pool, new Date('2100-01-01T00:00:00Z'))).rejects.toMatchObject({ code: BAD_PARAMETER });
+    await expect(purgeAuditLog(db.pool, new Date(Date.now() + 6 * 60_000))).rejects.toMatchObject({ code: BAD_PARAMETER });
+    await expect(db.pool.query('select retention_audit_purge(null)')).rejects.toMatchObject({ code: BAD_PARAMETER });
+    expect(await count()).toBe(before);
+    expect(await left()).toEqual(['old', 'recent']);
+  });
+
+  it('accepts a clock up to 5 minutes ahead (clock skew), or in the past', async () => {
+    await row('old', new Date(CUTOFF.getTime() - day));
+    expect(await purgeAuditLog(db.pool, new Date(Date.now() + 4 * 60_000))).toBe(1);
+    expect(await purgeAuditLog(db.pool, new Date(NOW.getTime() - 365 * day))).toBe(0);
+  });
+
+  it('refuses a retention period under 24 months and deletes nothing', async () => {
+    await row('2-months', new Date(NOW.getTime() - 62 * day));
+    await row('old', new Date(CUTOFF.getTime() - day));
+    await setMonths(1, 'test the floor');
+    const before = await count();
+    try {
+      await expect(purgeAuditLog(db.pool, NOW)).rejects.toMatchObject({ code: BAD_PARAMETER });
+      expect(await count()).toBe(before);
+      await setMonths(23, 'one under the floor');
+      await expect(purgeAuditLog(db.pool, NOW)).rejects.toMatchObject({ code: BAD_PARAMETER });
+    } finally {
+      await setMonths(24, 'back to 24');
+    }
+    expect(await purgeAuditLog(db.pool, NOW)).toBe(1);
+    expect(await left()).toEqual(['2-months']);
+  });
+
+  it('refuses a future clock when app calls it too', async () => {
+    await row('old', new Date(CUTOFF.getTime() - day));
+    const client = await db.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('set local role app');
+      await expect(client.query(`select retention_audit_purge('2100-01-01')`)).rejects.toMatchObject({ code: BAD_PARAMETER });
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+    expect(await left()).toEqual(['old']);
   });
 });
 

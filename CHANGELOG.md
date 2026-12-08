@@ -12,7 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `policy_keys`, `policy_config` (append-only versions, view `policy_config_current`), `cost_ledger`,
   `legal_holds` and `audit_log` (data-model.md §11). The six policy keys from §11.1 are seeded. The `app`
   role can only select and insert; policy changes, hold releases and the audit purge go through
-  `set_policy`, `release_legal_hold` and `retention_audit_purge`. (nuoikenh#71)
+  `set_policy`, `release_legal_hold` and `retention_audit_purge`. The purge refuses a clock more than
+  5 minutes ahead and a `retention.audit_months` under 24, so `app` cannot use it to empty `audit_log`.
+  (nuoikenh#71)
 - `migrate` Compose service: a one-shot run of pending migrations before `api` and `worker`. (nuoikenh#71)
 - `worker`: pg-boss with a sample cron job (`system.cron_check`, every minute, once however many workers
   run) and the retention-job framework with `retention.audit` (NFR row 11). (nuoikenh#71)

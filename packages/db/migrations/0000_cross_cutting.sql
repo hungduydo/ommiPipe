@@ -178,10 +178,22 @@ DECLARE
   v_cutoff timestamptz;
   v_deleted integer;
 BEGIN
+  -- `app` may call this function, so a caller must not be able to widen the delete: a clock in
+  -- the future, or a retention period under the NFR row 11 minimum, would remove rows that must be
+  -- kept. A clock in the past only deletes less. 5 minutes allow for worker and database clock skew.
+  IF p_now IS NULL OR p_now > now() + interval '5 minutes' THEN
+    RAISE EXCEPTION 'retention_audit_purge: p_now % is in the future (now() is %)', p_now, now()
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
   SELECT (value #>> '{}')::integer INTO v_months
     FROM policy_config_current WHERE key = 'retention.audit_months';
   IF v_months IS NULL THEN
     RAISE EXCEPTION 'policy retention.audit_months is not set' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF v_months < 24 THEN
+    RAISE EXCEPTION 'policy retention.audit_months is %, under the 24-month minimum (NFR row 11)', v_months
+      USING ERRCODE = 'invalid_parameter_value',
+            HINT = 'A shorter period needs a PO decision and a migration.';
   END IF;
   v_cutoff := p_now - make_interval(months => v_months);
   WITH gone AS (
