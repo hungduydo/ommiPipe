@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end check of backup and restore (nuoikenh#72, extended by nuoikenh#79 AC1–AC8), run from any
 # directory. It uses its own Compose project and ports, so it never touches the default local stack:
-#   source: migrations, one audit row, one marker row, one pg-boss job sent as app_rw
+#   source: migrations, the vector extension (with a comment), one audit row, one marker row, one pg-boss
+#   job sent as app_rw
 #   → encrypted backup to MinIO → restore into a fresh Postgres ("second machine", same owner name)
 #   → AC1 roles, grants and rows · AC2 migrate · AC3 app_rw cannot update audit_log, can insert
 #   · AC4 pgboss owned by app_rw · AC5 pg-boss starts as app_rw and finds the job
@@ -76,7 +77,8 @@ recipient="$(grep -o 'age1[0-9a-z]*' "$keys/id.txt")"
 
 marker="check-$(date -u +%s)"
 "${compose[@]}" exec -T postgres psql -U nuoikenh -d nuoikenh -qXc \
-  "create table backup_check (marker text primary key, at timestamptz default now()); insert into backup_check (marker) values ('$marker');
+  "create extension if not exists vector; comment on extension vector is 'pgvector, as the schema cards will use';
+   create table backup_check (marker text primary key, at timestamptz default now()); insert into backup_check (marker) values ('$marker');
    insert into audit_log (actor_kind, actor, action, subject_type) values ('system', 'roundtrip', 'backup.check.$marker', 'test');"
 job_id="$(pgboss send "postgres://app_rw:$APP_DB_PASSWORD@postgres:5432/nuoikenh")"
 [[ "$job_id" =~ ^[0-9a-f-]{36}$ ]] || fail "could not send the pg-boss job as app_rw (got '$job_id')"
@@ -98,7 +100,8 @@ check_restored() { # ROUND
     || fail "AC1 ($round): app grants on audit_log are select and insert only"
   [ "$(q "select count(*) from audit_log where action = 'backup.check.$marker'")" = "1" ] || fail "AC1 ($round): the audit row"
   [ "$(q "select marker from backup_check where marker = '$marker'")" = "$marker" ] || fail "AC1 ($round): the marker row"
-  ok "AC1 ($round): roles, app grants (select, insert; no update, delete), audit and marker rows restored"
+  [ "$(q "select extname from pg_extension where extname = 'vector'")" = "vector" ] || fail "AC1 ($round): the vector extension"
+  ok "AC1 ($round): roles, app grants (select, insert; no update, delete), audit and marker rows and the vector extension restored"
 
   quiet "${compose[@]}" run --rm --no-deps -e DATABASE_URL="$target_url" migrate || fail "AC2 ($round): migrate on the restored database"
   [ "$(q "select count(*) from drizzle.__drizzle_migrations")" = "2" ] || fail "AC2 ($round): both migrations recorded as applied"

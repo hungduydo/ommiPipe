@@ -46,7 +46,8 @@ if ! grep -qE '^[0-9]+; [0-9]+ [0-9]+ ACL ' <<<"$toc"; then
   log error "backup $key has no grants: it was taken before nuoikenh#79 and is not restorable (runbook §6). Nothing was changed."
   exit 3
 fi
-owners="$(grep -vE '^;|^$' <<<"$toc" | awk '{print $NF}' | grep -vxE 'pg_database_owner|app|app_rw' | sort -u | paste -sd ' ' -)"
+# Entries with no owner (an extension and a comment on it) end in an empty owner field, a trailing space.
+owners="$(grep -vE '^;|^$| $' <<<"$toc" | awk '{print $NF}' | grep -vxE 'pg_database_owner|app|app_rw' | sort -u | paste -sd ' ' -)"
 read -r target_user target_super <<<"$(psql -X -tA -F ' ' --dbname="$TARGET_DATABASE_URL" -c "select current_user, rolsuper from pg_roles where rolname = current_user")"
 if [ "$owners" != "$target_user" ]; then
   log error "backup owner is ${owners:-none}, target login is $target_user; the names must match (runbook §6). Nothing was changed: drop the target and start again with the right POSTGRES_USER."
@@ -70,6 +71,7 @@ fi
 # 2. The roles the dump's owners and grants name (cluster-wide, so pg_dump never carries them).
 psql -X -q -v ON_ERROR_STOP=1 --dbname="$TARGET_DATABASE_URL" -f "$(dirname "$0")/roles.sql"
 
-# 3. The restore itself, into the empty database, keeping owners and grants.
-fetch | pg_restore --exit-on-error --dbname="$TARGET_DATABASE_URL"
+# 3. The restore itself, into the empty database, keeping owners and grants. One transaction: a failure
+#    part-way leaves the database empty again, so the restore can simply be retried.
+fetch | pg_restore --single-transaction --exit-on-error --dbname="$TARGET_DATABASE_URL"
 log info "restored $key (taken ${age_h} h ago) into the target database with its owners and grants; run migrate next (runbook §6 step 5)"

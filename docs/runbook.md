@@ -134,6 +134,7 @@ grants and are not restorable; `restore.sh` refuses them.
      backup restore.sh latest
    ```
 
+   The restore runs in one transaction, so a failure part-way leaves the database empty and you can retry it.
    It refuses a backup older than 24 h (exit 2). Add `--allow-stale` after `latest` only when that is the best
    backup there is, and write the data-loss window in the drill record. Exit 3 means the pre-check failed and the
    target is untouched: an owner name that differs from the backup's (drop the target, start it again with the right
