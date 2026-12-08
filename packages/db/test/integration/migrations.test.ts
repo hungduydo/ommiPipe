@@ -18,6 +18,11 @@ const SCHEMA_SNAPSHOT = `
   select 'grant ' || table_name || ' ' || grantee || ' ' || privilege_type
     from information_schema.role_table_grants where table_schema = 'public' and grantee = 'app'
   union all
+  select 'schema ' || nspname || ' ' || pg_get_userbyid(nspowner) || ' ' || coalesce(nspacl::text, '')
+    from pg_namespace where nspname in ('public', 'pgboss')
+  union all
+  select 'role app_rw ' || rolcanlogin || ' ' || pg_has_role('app_rw', 'app', 'member') from pg_roles where rolname = 'app_rw'
+  union all
   select 'row policy_config ' || key || ' v' || version || ' ' || value::text from policy_config
   union all
   select 'rows audit_log ' || count(*) from audit_log
@@ -76,6 +81,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 1 });
+    expect(applied.rows[0]).toEqual({ n: 2 });
   });
 });

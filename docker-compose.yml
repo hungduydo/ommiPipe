@@ -18,7 +18,9 @@ x-app: &app
 x-app-env: &app-env
   NODE_ENV: production
   LOG_LEVEL: ${LOG_LEVEL:-info}
-  DATABASE_URL: postgres://${POSTGRES_USER:-nuoikenh}:${POSTGRES_PASSWORD:-nuoikenh-local}@postgres:5432/${POSTGRES_DB:-nuoikenh}
+  # The restricted login (nuoikenh#78): a member of `app`, so the grants of the migrations apply at
+  # runtime. Only `migrate` (and the backup) use the owner role.
+  DATABASE_URL: postgres://app_rw:${APP_DB_PASSWORD:-nuoikenh-local-app}@postgres:5432/${POSTGRES_DB:-nuoikenh}
   # Local and staging never publish for real (deployment.md §1, §4).
   ADAPTERS_MODE: dry-run
   SENTRY_DSN: ${SENTRY_DSN:-}
@@ -52,6 +54,9 @@ services:
     command: [node, packages/db/dist/migrate-cli.js]
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-nuoikenh}:${POSTGRES_PASSWORD:-nuoikenh-local}@postgres:5432/${POSTGRES_DB:-nuoikenh}
+      # migrate sets the app_rw password from this on every run (nuoikenh#78).
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-nuoikenh-local-app}
+      PGAPPNAME: migrate
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,6 +66,7 @@ services:
     environment:
       <<: *app-env
       PORT: 3000
+      PGAPPNAME: api
     ports:
       - 127.0.0.1:${API_HOST_PORT:-3300}:3000
     healthcheck:
@@ -76,6 +82,7 @@ services:
     environment:
       <<: *app-env
       HEALTH_PORT: 8080
+      PGAPPNAME: worker
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s

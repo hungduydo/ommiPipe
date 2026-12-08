@@ -1,6 +1,8 @@
+import { createPool } from '@nuoikenh/db';
 import { createTestDatabase, type TestDatabase } from '@nuoikenh/db/testing';
 import { PgBoss, TestClock } from 'pg-boss';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
+import { bossStorage } from '../../src/boss.js';
 import { registerCronJobs } from '../../src/jobs/register.js';
 import { retentionAudit, toCronJob } from '../../src/jobs/retention.js';
 import { cronCheckJob } from '../../src/jobs/system.js';
@@ -28,17 +30,24 @@ async function until(check: () => boolean | Promise<boolean>, timeoutMs = 10_000
 
 describe('cron jobs with pg-boss', () => {
   let db: TestDatabase;
+  /** The jobs' own pool, on the app_rw login as in Compose; `db.pool` (owner) only seeds and checks. */
+  let rw: ReturnType<typeof createPool>;
   const bosses: PgBoss[] = [];
   beforeAll(async () => {
     db = await createTestDatabase(inject('postgresUrl'));
+    rw = createPool(db.runtimeUrl);
   });
   afterEach(async () => {
     await Promise.all(bosses.splice(0).map((boss) => boss.stop({ graceful: false, timeout: 1_000 })));
   });
-  afterAll(() => db.drop());
+  afterAll(async () => {
+    await rw.end();
+    await db.drop();
+  });
 
   const startWorker = async (clock: TestClock, name: string) => {
-    const boss = new PgBoss({ connectionString: db.url, clock, instanceName: name, max: 3 });
+    // As the worker runs in Compose: the app_rw login, pg-boss in the schema it owns (nuoikenh#78, AC4).
+    const boss = new PgBoss({ connectionString: db.runtimeUrl, ...bossStorage, clock, instanceName: name, max: 3 });
     boss.on('error', (error) => console.error(name, error));
     await boss.start();
     bosses.push(boss);
@@ -59,7 +68,7 @@ describe('cron jobs with pg-boss', () => {
     const now = () => new Date(clock.now());
     for (const worker of ['worker-a', 'worker-b']) {
       const boss = await startWorker(clock, worker);
-      await registerCronJobs(boss, [counted(worker)], { db: db.pool, log: quiet }, now);
+      await registerCronJobs(boss, [counted(worker)], { db: rw, log: quiet }, now);
     }
 
     await advance(clock, 40_000); // past 10:01:00
@@ -82,7 +91,7 @@ describe('cron jobs with pg-boss', () => {
     const clock = new TestClock(Date.now());
     const boss = await startWorker(clock, 'worker-r');
     const job = toCronJob(retentionAudit);
-    await registerCronJobs(boss, [job], { db: db.pool, log: quiet }, () => new Date(clock.now()));
+    await registerCronJobs(boss, [job], { db: rw, log: quiet }, () => new Date(clock.now()));
 
     // A row 25 months old on the fake clock, plus one a month old.
     const month = 31 * 86_400_000;
