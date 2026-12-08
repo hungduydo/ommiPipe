@@ -40,8 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
-- Runbook §0: the ruleset requires the seven CI checks; `engine` is added after nuoikenh#69, and `main-guard` is
-  not a required check (it runs only on pushes to `main`). (nuoikenh#69)
+- Runbook §0: the GitHub settings are optional, deferred by the owner (D48). If the owner sets up the ruleset, it
+  requires all eight checks (the seven in `ci.yml` plus `engine`); `main-guard` is not a required check (it runs
+  only on pushes to `main`) and failed once, as expected, on the first push. (nuoikenh#69)
 
 - `restore.sh` streams download → age → `pg_restore`; no dump, encrypted or not, is written to disk. (nuoikenh#72)
 - `main-guard` is the second check behind the `main` ruleset now that the repository is public (D40). (nuoikenh#72)
