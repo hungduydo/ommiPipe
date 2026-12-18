@@ -8,6 +8,11 @@ export const RUNTIME_ROLE = 'app_rw';
  * fetch a token envelope through `decrypt_token()`. `app_rw` may not.
  */
 export const CONNECTOR_ROLE = 'connector_rw';
+/**
+ * The login of Directus (nuoikenh#89): a member of `app`, with CREATE on schema public for its own
+ * `directus_*` tables only (src/directus.ts checks that on every `migrate`).
+ */
+export const DIRECTUS_ROLE = 'directus_rw';
 /** The schema pg-boss uses. Created by migration 0001_runtime_role, owned by `app_rw`. */
 export const PGBOSS_SCHEMA = 'pgboss';
 
@@ -28,8 +33,8 @@ export interface PasswordOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** The same for a service login: `app_rw` or `connector_rw` (nuoikenh#86). */
-export async function setLoginPassword(db: SqlClient, role: typeof RUNTIME_ROLE | typeof CONNECTOR_ROLE, password: string, options: PasswordOptions = {}): Promise<void> {
+/** The same for a service login: `app_rw`, `connector_rw` (nuoikenh#86) or `directus_rw` (nuoikenh#89). */
+export async function setLoginPassword(db: SqlClient, role: typeof RUNTIME_ROLE | typeof CONNECTOR_ROLE | typeof DIRECTUS_ROLE, password: string, options: PasswordOptions = {}): Promise<void> {
   if (password.trim() === '') throw new Error(`the ${role} password is empty`);
   const attempts = options.attempts ?? 8;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));

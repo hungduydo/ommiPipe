@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0009_directus_login` with the login `directus_rw`, a member of `app` with `CREATE` on
+  `public` for its own `directus_*` tables. `migrate` requires `DIRECTUS_DB_PASSWORD` and sets it on every run,
+  moves any `directus_*` table, view or sequence the owner made before this over to it (one transaction, never
+  `REASSIGN OWNED`), and fails if `directus_rw` owns anything else in `public` (a function, operator or type there
+  could be picked up by one of ours). `adoptDirectusTables`, `foreignDirectusObjects`, `DIRECTUS_ROLE`.
+  (nuoikenh#89)
+- `docker-compose.yml`, `ops/directus/check-db-login.mjs`: Directus logs in as `directus_rw`, so the owner's edits
+  obey the app's grants: `review_mode` is refused, the column update lists hold, the token secrets stay unreadable.
+  Before Directus starts, a check refuses a superuser, the owner, a member of `connector` or `publisher`, and
+  `SESSION_COOKIE_SAME_SITE` other than `lax` or `strict` (pinned to `lax`). `ops/directus/test-directus-login.sh`
+  checks all of it through the Directus REST API on a real Directus, including moving an existing install and a
+  password rotation. `restore.sh`, `roles.sql` and the backup round trip carry `directus_rw` and its tables.
+  (nuoikenh#89)
+
 - `apps/api`: authentication, default deny (ADR-021). A root `onRequest` hook requires `Authorization: Bearer
   <API_SERVICE_TOKEN>` on every route except `GET /healthz` and `GET /oauth/:platform/callback`, before routing, so
   an unknown path is a 401 too. Only then is `X-Actor` read: it must be a uuid, and it is the actor of every audit

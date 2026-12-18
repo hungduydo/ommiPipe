@@ -2,7 +2,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { DatabaseLoginError, runMigrations, verifyDatabaseLogin } from '../../src/index.js';
 import { migrateFromEnv, type MigrateLog } from '../../src/migrate-run.js';
-import { createTestDatabase, TEST_CONNECTOR_PASSWORD, TEST_RUNTIME_PASSWORD, type TestDatabase } from '../../src/testing.js';
+import { createTestDatabase, TEST_CONNECTOR_PASSWORD, TEST_DIRECTUS_PASSWORD, TEST_RUNTIME_PASSWORD, type TestDatabase } from '../../src/testing.js';
 
 const DENIED = '42501'; // insufficient_privilege
 
@@ -136,12 +136,28 @@ describe('migrate (migrateFromEnv)', () => {
     }
   });
 
+  it('exits 1 without DIRECTUS_DB_PASSWORD, before touching the database (nuoikenh#89 AC7)', async () => {
+    lines.length = 0;
+    const db = await createTestDatabase(inject('postgresUrl'), { migrate: false });
+    try {
+      const base = { DATABASE_URL: db.url, APP_DB_PASSWORD: TEST_RUNTIME_PASSWORD, CONNECTOR_DB_PASSWORD: TEST_CONNECTOR_PASSWORD };
+      expect(await migrateFromEnv(base, log)).toBe(1);
+      expect(await migrateFromEnv({ ...base, DIRECTUS_DB_PASSWORD: '  ' }, log)).toBe(1);
+      expect(lines.map((l) => l.msg)).toEqual([expect.stringMatching(/^DIRECTUS_DB_PASSWORD is not set/), expect.stringMatching(/^DIRECTUS_DB_PASSWORD is not set/)]);
+      const applied = await db.pool.query(`select 1 from pg_namespace where nspname = 'drizzle'`);
+      expect(applied.rowCount).toBe(0);
+    } finally {
+      await db.drop();
+    }
+  });
+
   it('migrates, then sets the app_rw password so the login works', async () => {
     lines.length = 0;
     const db = await createTestDatabase(inject('postgresUrl'), { migrate: false });
     try {
-      expect(await migrateFromEnv({ DATABASE_URL: db.url, APP_DB_PASSWORD: TEST_RUNTIME_PASSWORD, CONNECTOR_DB_PASSWORD: TEST_CONNECTOR_PASSWORD }, log)).toBe(0);
-      expect(lines.map((l) => l.msg)).toEqual(['migrations applied', 'app_rw password set', 'connector_rw password set']);
+      expect(await migrateFromEnv({ DATABASE_URL: db.url, APP_DB_PASSWORD: TEST_RUNTIME_PASSWORD, CONNECTOR_DB_PASSWORD: TEST_CONNECTOR_PASSWORD, DIRECTUS_DB_PASSWORD: TEST_DIRECTUS_PASSWORD }, log)).toBe(0);
+      expect(lines.map((l) => l.msg)).toEqual(['migrations applied', 'app_rw password set', 'connector_rw password set', 'directus_rw password set']);
+      expect(JSON.stringify(lines)).not.toContain(TEST_DIRECTUS_PASSWORD);
       expect(JSON.stringify(lines)).not.toContain(TEST_RUNTIME_PASSWORD);
       expect(JSON.stringify(lines)).not.toContain(TEST_CONNECTOR_PASSWORD);
       const client = new pg.Client({ connectionString: db.runtimeUrl });
@@ -163,7 +179,7 @@ describe('migrate (migrateFromEnv)', () => {
       // drizzle wraps the Postgres error ("Failed query: …") and keeps it as the cause.
       await expect(runMigrations(db.pool)).rejects.toMatchObject({ cause: { code: '55006', hint: expect.stringContaining('DROP SCHEMA pgboss CASCADE') } });
       const lines: Array<{ msg: string; extra?: object }> = [];
-      expect(await migrateFromEnv({ DATABASE_URL: db.url, APP_DB_PASSWORD: TEST_RUNTIME_PASSWORD, CONNECTOR_DB_PASSWORD: TEST_CONNECTOR_PASSWORD }, (_, msg, extra) => lines.push({ msg, extra }))).toBe(1);
+      expect(await migrateFromEnv({ DATABASE_URL: db.url, APP_DB_PASSWORD: TEST_RUNTIME_PASSWORD, CONNECTOR_DB_PASSWORD: TEST_CONNECTOR_PASSWORD, DIRECTUS_DB_PASSWORD: TEST_DIRECTUS_PASSWORD }, (_, msg, extra) => lines.push({ msg, extra }))).toBe(1);
       expect(lines).toEqual([{ msg: 'migration failed', extra: expect.objectContaining({ code: '55006', err: expect.stringContaining('not owned by app_rw'), hint: expect.stringContaining('DROP SCHEMA') }) }]);
       const tables = await db.pool.query(`select 1 from information_schema.tables where table_schema = 'public'`);
       expect(tables.rowCount).toBe(0);

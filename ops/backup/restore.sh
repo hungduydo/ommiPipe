@@ -37,8 +37,8 @@ fi
 fetch() { s3 s3 cp --only-show-errors "s3://$BACKUP_BUCKET/$key" - | age -d -i "$BACKUP_AGE_IDENTITY_FILE"; }
 
 # 1. Pre-check, read-only (nuoikenh#79, TL ruling on AC7): the target is left untouched when it fails.
-#    The dump's table of contents names the owner of every object. Apart from pg_database_owner, app
-#    and app_rw there must be exactly one owner, and it must be the target login, a superuser: that role
+#    The dump's table of contents names the owner of every object. Apart from pg_database_owner, app,
+#    app_rw and directus_rw (Directus's own tables, nuoikenh#89) there must be exactly one owner, and it must be the target login, a superuser: that role
 #    runs the restore and gives objects back to app_rw. A backup with no grants (ACL entries) was taken
 #    with --no-privileges before nuoikenh#79; pg_dump keeps owners in a custom-format dump anyway, so the
 #    missing grants are what identify it.
@@ -56,7 +56,7 @@ if ! grep -qE '^[0-9]+; [0-9]+ [0-9]+ ACL ' <<<"$toc"; then
   exit 3
 fi
 # Entries with no owner (an extension and a comment on it) end in an empty owner field, a trailing space.
-owners="$(grep -vE '^;|^$| $' <<<"$toc" | awk '{print $NF}' | grep -vxE 'pg_database_owner|app|app_rw' | sort -u | paste -sd ' ' -)"
+owners="$(grep -vE '^;|^$| $' <<<"$toc" | awk '{print $NF}' | grep -vxE 'pg_database_owner|app|app_rw|directus_rw' | sort -u | paste -sd ' ' -)"
 read -r target_user target_super <<<"$(psql -X -tA -F ' ' --dbname="$TARGET_DATABASE_URL" -c "select current_user, rolsuper from pg_roles where rolname = current_user")"
 if [ "$owners" != "$target_user" ]; then
   log error "backup owner is ${owners:-none}, target login is $target_user; the names must match (runbook §6). Nothing was changed: drop the target and start again with the right POSTGRES_USER."
