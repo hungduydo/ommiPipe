@@ -46,6 +46,7 @@ CREATE TABLE "rights_decisions" (
 );
 --> statement-breakpoint
 ALTER TABLE "rights_decisions" ADD CONSTRAINT "rights_decisions_supersedes_same_subject_fk" FOREIGN KEY ("subject_kind","subject_id","supersedes_id") REFERENCES "public"."rights_decisions"("subject_kind","subject_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "rights_decisions_one_root" ON "rights_decisions" USING btree ("subject_kind","subject_id") WHERE supersedes_id IS NULL;--> statement-breakpoint
 CREATE INDEX "rights_decisions_subject_effective_idx" ON "rights_decisions" USING btree ("subject_kind","subject_id","effective_from" DESC NULLS LAST);--> statement-breakpoint
 CREATE INDEX "rights_decisions_valid_until_idx" ON "rights_decisions" USING btree ("valid_until") WHERE valid_until IS NOT NULL;--> statement-breakpoint
 -- ---------------------------------------------------------------------------------------------
@@ -105,8 +106,9 @@ $$;
 -- data-model §4, without brand, atoms or review level. One row per distinct subject: its verdict,
 -- the instant it stops being usable (`limit_at`, null = no expiry) and every reason it is not
 -- usable now. The proposed use is eligible only if every row is, until the earliest `limit_at`.
--- For a source or asset, the decision that counts is the latest with effective_from <= p_at that no
--- decision effective by p_at supersedes. Ineligible when: not found; provenance gaps; no decision;
+-- For a source or asset, the decision that counts is found by walking its chain back from the newest
+-- decision to the first with effective_from <= p_at (TL on #81), so a revocation recorded later is never
+-- outranked by an older decision with a later effective time. Ineligible when: not found; provenance gaps; no decision;
 -- verdict ineligible; class UNKNOWN or THIRD_PARTY (approval never clears it, BA on #22); platform
 -- or use not permitted; p_at >= valid_until; validity unresolved. Assets are judged on their own
 -- decisions only, so a FACT decision on a source never clears an asset. A consent is ineligible when
@@ -132,9 +134,27 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  WITH subjects AS (
+  WITH RECURSIVE subjects AS (
     SELECT DISTINCT 'source'::text AS kind, x.id FROM unnest(p_source_ids) AS x(id)
     UNION SELECT DISTINCT 'asset'::text, x.id FROM unnest(p_asset_ids) AS x(id)
+  ),
+  -- Each subject's history is one chain (rights_decisions_one_root, _supersedes_once). Walk back from
+  -- the newest decision, the one nothing supersedes, along supersedes_id.
+  chain AS (
+    SELECT rd.id, rd.supersedes_id, rd.subject_kind, rd.subject_id, rd.effective_from, 1 AS depth
+      FROM rights_decisions rd
+      JOIN subjects s ON rd.subject_kind = s.kind AND rd.subject_id = s.id
+     WHERE NOT EXISTS (SELECT FROM rights_decisions nx WHERE nx.supersedes_id = rd.id)
+    UNION ALL
+    SELECT p.id, p.supersedes_id, p.subject_kind, p.subject_id, p.effective_from, c.depth + 1
+      FROM chain c JOIN rights_decisions p ON p.id = c.supersedes_id
+  ),
+  -- The decision that counts: the newest-recorded one already in effect at p_at.
+  picked AS (
+    SELECT DISTINCT ON (c.subject_kind, c.subject_id) c.subject_kind, c.subject_id, c.id
+      FROM chain c
+     WHERE c.effective_from <= p_at
+     ORDER BY c.subject_kind, c.subject_id, c.depth
   )
   SELECT s.kind, s.id,
          (CASE WHEN cardinality(r.reasons) = 0 THEN 'eligible' ELSE 'ineligible' END)::rights_verdict,
@@ -143,13 +163,8 @@ BEGIN
     FROM subjects s
     LEFT JOIN sources src ON s.kind = 'source' AND src.id = s.id
     LEFT JOIN assets ast ON s.kind = 'asset' AND ast.id = s.id
-    LEFT JOIN LATERAL (
-      SELECT rd.* FROM rights_decisions rd
-       WHERE rd.subject_kind = s.kind AND rd.subject_id = s.id AND rd.effective_from <= p_at
-         AND NOT EXISTS (SELECT FROM rights_decisions nx WHERE nx.supersedes_id = rd.id AND nx.effective_from <= p_at)
-       ORDER BY rd.effective_from DESC, rd.decided_at DESC, rd.id DESC
-       LIMIT 1
-    ) d ON true
+    LEFT JOIN picked pk ON pk.subject_kind = s.kind AND pk.subject_id = s.id
+    LEFT JOIN rights_decisions d ON d.id = pk.id
     CROSS JOIN LATERAL (
       SELECT array_remove(ARRAY[
         CASE WHEN src.id IS NULL AND ast.id IS NULL THEN 'not_found' END,

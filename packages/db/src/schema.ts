@@ -531,8 +531,8 @@ export const RIGHTS_SUBJECT_KINDS = ['source', 'asset'] as const;
 export type RightsSubjectKind = (typeof RIGHTS_SUBJECT_KINDS)[number];
 
 /**
- * The rights history of one source or asset (BA rule 1, 5). The latest decision with
- * `effective_from <= at` that no later-effective decision supersedes is the one that counts.
+ * The rights history of one source or asset (BA rule 1, 5): one chain, each decision superseding the
+ * one before. `eligibility()` walks back from the newest and takes the first with `effective_from <= at`.
  * `valid_until` is the first ineligible instant (exclusive, UTC); a row without it records why.
  */
 export const rightsDecisions = pgTable(
@@ -570,6 +570,11 @@ export const rightsDecisions = pgTable(
     check('rights_decisions_not_self_superseding', sql`supersedes_id IS DISTINCT FROM id`),
     unique('rights_decisions_subject_id_unique').on(t.subjectKind, t.subjectId, t.id),
     unique('rights_decisions_supersedes_once').on(t.supersedesId),
+    // With supersedes_once and the same-subject key, the history of a subject is one chain: every
+    // later decision must supersede the newest one (TL on #81, data-model §4 rule 1).
+    uniqueIndex('rights_decisions_one_root')
+      .on(t.subjectKind, t.subjectId)
+      .where(sql`supersedes_id IS NULL`),
     foreignKey({
       name: 'rights_decisions_supersedes_same_subject_fk',
       columns: [t.subjectKind, t.subjectId, t.supersedesId],

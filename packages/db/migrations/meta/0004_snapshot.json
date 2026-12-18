@@ -1,5 +1,5 @@
 {
-  "id": "332be9ec-e38d-4fbb-9a70-db8cc89d0d6e",
+  "id": "44eec714-8db7-4ad1-8046-b26337afe267",
   "prevId": "b5c5415e-4908-4281-8e5d-ca0518769975",
   "version": "7",
   "dialect": "postgresql",
@@ -1807,6 +1807,28 @@
         }
       },
       "indexes": {
+        "rights_decisions_one_root": {
+          "name": "rights_decisions_one_root",
+          "columns": [
+            {
+              "expression": "subject_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "supersedes_id IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "rights_decisions_subject_effective_idx": {
           "name": "rights_decisions_subject_effective_idx",
           "columns": [

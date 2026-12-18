@@ -85,9 +85,9 @@ describe('rights decisions, consents and eligibility() (nuoikenh#81)', () => {
     });
 
     it('accept an ineligible decision without evidence, and an open-ended one with its reason', async () => {
-      const a = await asset();
+      const [a, b] = [await asset(), await asset()];
       await expect(decide('asset', a.id, { verdict: 'ineligible', evidence_ref: null, classification: 'UNKNOWN' })).resolves.toBeDefined();
-      await expect(decide('asset', a.id, { valid_until: null, no_expiry_reason: 'reviewed_open_ended' })).resolves.toBeDefined();
+      await expect(decide('asset', b.id, { valid_until: null, no_expiry_reason: 'reviewed_open_ended' })).resolves.toBeDefined();
     });
 
     it('reject a subject that does not exist, or of the other kind', async () => {
@@ -237,6 +237,71 @@ describe('rights decisions, consents and eligibility() (nuoikenh#81)', () => {
       const a = await asset();
       await decide('asset', a.id, { effective_from: LATER, valid_until: new Date('2029-01-01T00:00:00Z') });
       expect(await reasonsOf({ assetIds: [a.id] })).toEqual([['no_decision']]);
+    });
+  });
+
+  describe('one chain per subject (TL bounce 1): a revocation recorded later always counts', () => {
+    const at = (hhmm: string) => new Date(`2027-03-01T${hhmm}:00Z`);
+
+    it('refuses a second decision that does not supersede the newest one (23505)', async () => {
+      const a = await asset();
+      const first = await decide('asset', a.id);
+      await expect(decide('asset', a.id, { verdict: 'ineligible', evidence_ref: null })).rejects.toMatchObject({ code: UNIQUE, constraint: 'rights_decisions_one_root' });
+      const second = await decide('asset', a.id, { supersedes_id: first.id });
+      await expect(decide('asset', a.id, { supersedes_id: first.id })).rejects.toMatchObject({ code: UNIQUE, constraint: 'rights_decisions_supersedes_once' });
+      await expect(decide('asset', a.id, { supersedes_id: second.id })).resolves.toBeDefined();
+    });
+
+    it('lets exactly one of two concurrent first decisions in', async () => {
+      for (let round = 0; round < 5; round++) {
+        const a = await asset();
+        const results = await Promise.allSettled(
+          [0, 1].map(async () => {
+            const client = await db.pool.connect();
+            try {
+              await client.query('begin');
+              await client.query(
+                `insert into rights_decisions (subject_kind, subject_id, classification, verdict, evidence_ref, permitted_uses, permitted_platforms, effective_from, valid_until, reviewer_id)
+                 values ('asset', $1, 'LICENSED', 'eligible', 'e', '{post}', '{facebook}', $2, $3, $4)`,
+                [a.id, LONG_AGO, LATER, randomUUID()],
+              );
+              await client.query('commit');
+            } catch (error) {
+              await client.query('rollback');
+              throw error;
+            } finally {
+              client.release();
+            }
+          }),
+        );
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: UNIQUE, constraint: 'rights_decisions_one_root' } });
+      }
+    });
+
+    it('case (a): a revocation recorded later with an earlier effective time wins over the grant', async () => {
+      const a = await asset();
+      const grant = await decide('asset', a.id, { effective_from: new Date('2026-12-01T00:00:00Z') });
+      await decide('asset', a.id, { verdict: 'ineligible', evidence_ref: 'takedown/1.eml', effective_from: new Date('2026-11-30T00:00:00Z'), supersedes_id: grant.id });
+      expect(await reasonsOf({ assetIds: [a.id], at: new Date('2026-12-15T00:00:00Z') })).toEqual([['verdict_ineligible']]);
+    });
+
+    it('case (b): grant 10:00, scheduled change 12:00, then a revocation effective 08:00 → ineligible at 11:00', async () => {
+      const a = await asset();
+      const grant = await decide('asset', a.id, { effective_from: at('10:00') });
+      const scheduled = await decide('asset', a.id, { effective_from: at('12:00'), permitted_uses: ['post', 'short', 'story'], supersedes_id: grant.id });
+      await decide('asset', a.id, { verdict: 'ineligible', evidence_ref: 'takedown/2.eml', permitted_uses: [], effective_from: at('08:00'), supersedes_id: scheduled.id });
+      expect(await reasonsOf({ assetIds: [a.id], at: at('11:00') })).toEqual([['verdict_ineligible', 'use_not_permitted']]);
+      expect(await reasonsOf({ assetIds: [a.id], at: at('13:00') })).toEqual([['verdict_ineligible', 'use_not_permitted']]);
+      expect(await reasonsOf({ assetIds: [a.id], at: at('07:00') })).toEqual([['no_decision']]);
+    });
+
+    it('still uses a scheduled change only from its effective time, and the decision before it until then', async () => {
+      const a = await asset();
+      const grant = await decide('asset', a.id, { effective_from: at('10:00') });
+      await decide('asset', a.id, { verdict: 'ineligible', evidence_ref: null, classification: 'UNKNOWN', effective_from: at('12:00'), supersedes_id: grant.id });
+      expect(await reasonsOf({ assetIds: [a.id], at: at('11:00') })).toEqual([[]]);
+      expect(await reasonsOf({ assetIds: [a.id], at: at('12:00') })).toEqual([['verdict_ineligible', 'class_unknown']]);
     });
   });
 
