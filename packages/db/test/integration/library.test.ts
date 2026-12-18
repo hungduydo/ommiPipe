@@ -110,7 +110,8 @@ describe('the shared library (nuoikenh#73)', () => {
       const { rows } = await db.pool.query<{ name: string; labels: string[] }>(
         `select t.typname as name, array_agg(e.enumlabel::text order by e.enumsortorder) as labels
            from pg_type t join pg_enum e on e.enumtypid = t.oid
-          where t.typnamespace = 'public'::regnamespace and t.typname <> all (array['actor_kind', 'cost_kind'])
+          where t.typnamespace = 'public'::regnamespace
+            and t.typname <> all (array['actor_kind', 'cost_kind', 'draft_kind', 'draft_status', 'review_mode'])
           group by t.typname order by 1`,
       );
       expect(rows).toEqual([

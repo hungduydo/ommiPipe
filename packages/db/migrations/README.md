@@ -29,3 +29,7 @@ Tech Lead agrees otherwise (`test/integration/privileges.test.ts`).
 `0000_cross_cutting` is migration 0001 of nuoikenh#71. Drizzle numbers files from 0000. `0001_runtime_role`
 (nuoikenh#78) is hand-written (`--custom`). `0002_core_library` (nuoikenh#73) holds the shared library tables
 `sources` and `assets` and the enums of data-model §3 that later slices use.
+`0003_channels_drafts` (nuoikenh#74) holds niches, channels, platform warnings, mode changes, core content,
+drafts, revisions and review decisions (data-model §10.1), the foreign keys from `audit_log` and `cost_ledger`
+to `channels`, the trigger that keeps niches from being deleted (D29), and the same-platform collision trigger
+on `draft_revisions` (§10.2).

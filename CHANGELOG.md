@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0003_channels_drafts` with `niches`, `channels`, `platform_warnings`,
+  `channel_mode_changes`, `core_contents`, `core_content_versions`, `channel_drafts`, `draft_revisions` and
+  `review_decisions` (data-model §10.1). Checks cover the language tag, the channel status, the posting plan (0–3
+  posts a day, 0–7 Shorts a week) and who made a mode change. Composite foreign keys keep a revision, decision or
+  mode change on its own channel. A niche can't be deleted by any role (D29). A trigger rejects a revision whose
+  body another channel on the same platform already uses for the same core content version, under an advisory
+  lock so two concurrent inserts can't both pass (§10.2). `audit_log.channel_id` and `cost_ledger.channel_id` now
+  reference `channels`. `app` may select and insert; it may update only the listed channel settings and draft
+  status columns. (nuoikenh#74)
 - `packages/db`: migration `0002_core_library` with the shared library tables `sources` (unique on `url_sha256`,
   checked against the URL; set it with `urlSha256()`) and `assets` (unique on `sha256`, known `kind` values), and
   the enums later slices use (`rights_class`, `rights_verdict`, `no_expiry_reason`, `platform` with Facebook, Threads
