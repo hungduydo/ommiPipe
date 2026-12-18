@@ -27,6 +27,17 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channels.status UPDATE',
   'channels.timezone UPDATE',
   'channels.token_ref UPDATE',
+  // Sourcing (nuoikenh#93, design #62): the owner switches a registry entry and its type, discovery records
+  // the last fetch (slice B), dedupe sets a candidate's status, reason and embedding (slice C), and
+  // topic.select a topic's status (slice D). Niche, language, URL and hashes never change.
+  'source_candidates.embedding UPDATE',
+  'source_candidates.reject_reason UPDATE',
+  'source_candidates.status UPDATE',
+  'source_registry.enabled UPDATE',
+  'source_registry.last_error UPDATE',
+  'source_registry.last_ok_at UPDATE',
+  'source_registry.source_type UPDATE',
+  'topics.status UPDATE',
 ];
 
 /** The tables of nuoikenh#74: `app` reads and inserts in each. */

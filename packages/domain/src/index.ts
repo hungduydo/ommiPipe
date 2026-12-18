@@ -9,3 +9,12 @@ export {
   policyValueSchemas,
   type PolicyValueSchemaName,
 } from './policy.js';
+export {
+  briefClaimSchema,
+  briefCreditSchema,
+  briefIssues,
+  coreBriefSchema,
+  MIN_BRIEF_CLAIMS,
+  type BriefIssue,
+  type CoreBrief,
+} from './brief.js';

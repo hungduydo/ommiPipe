@@ -33,3 +33,11 @@ Tech Lead agrees otherwise (`test/integration/privileges.test.ts`).
 drafts, revisions and review decisions (data-model §10.1), the foreign keys from `audit_log` and `cost_ledger`
 to `channels`, the trigger that keeps niches from being deleted (D29), and the same-platform collision trigger
 on `draft_revisions` (§10.2).
+`0004_sourcing` (nuoikenh#93, design #62 §3) creates the `vector` extension (pgvector, hand-written above the
+generated part) and the sourcing tables, per niche and language (MVP: `en` only, by CHECK):
+- `source_registry`: the owner's list of feeds, sitemaps, queries and sites;
+- `source_candidates`: unique by URL hash; a rejected row has a known reason and an eligible one none; a
+  1024-dimension embedding with an HNSW cosine index; nothing points at `assets` (D1);
+- `topics`: at most one `selected` per niche, language and day, by a partial unique index;
+- `coverage_gaps`.
+`app` reads and inserts them, updates only the listed columns, and never deletes.
