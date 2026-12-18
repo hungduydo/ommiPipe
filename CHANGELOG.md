@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   the api refuses to start without it, in every mode. Refused calls are logged with method, route, source and
   reason, never a header value. A test walks the route table, so a new route is protected by default. The OAuth
   state carries the actor who started the flow; the callback audits `channel.connect` as them. (nuoikenh#87)
+- `docker-compose.yml`: `API_SERVICE_TOKEN` has no fallback value. The same file runs on the VPS, so a default
+  would be a token published in this repository; unset, the api refuses to start. Locally it comes from `.env`
+  (README quick start). The api (every mode) and the Directus extension (503 `api_not_configured`) also refuse
+  the old published fallback by value. (nuoikenh#87, TL review)
 - `packages/db`: `createNiche` and `updateChannelSettings` take the actor and write their `audit_log` row in the
   same statement as the change; `recordChannelConnected`. (nuoikenh#87)
 - `ops/directus/extensions/nuoikenh-api`: the Directus endpoint extension `/nuoikenh/api/*`. A signed-in admin's

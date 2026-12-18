@@ -1,6 +1,6 @@
 import { baseEnvSchema, checkTokenEnv, optionalString, parseEnv, tokenEnvShape } from '@nuoikenh/shared';
 import { z } from 'zod';
-import { MIN_TOKEN_BYTES } from './auth.js';
+import { MIN_TOKEN_BYTES, PUBLISHED_SERVICE_TOKENS } from './auth.js';
 
 export const apiEnvSchema = baseEnvSchema
   .extend({
@@ -17,7 +17,11 @@ export const apiEnvSchema = baseEnvSchema
       z
         .string({ error: 'is required (ADR-021): the api never runs without authentication' })
         .refine((value) => Buffer.byteLength(value, 'utf8') >= MIN_TOKEN_BYTES, `must be at least ${MIN_TOKEN_BYTES} bytes`)
-        .refine((value) => !/\s/.test(value), 'must not contain whitespace'),
+        .refine((value) => !/\s/.test(value), 'must not contain whitespace')
+        .refine(
+          (value) => !PUBLISHED_SERVICE_TOKENS.includes(value),
+          'is a value published in the repository; generate one with `openssl rand -base64 48` (SOPS in production, .env locally)',
+        ),
     ),
     /**
      * Where the platform sends the owner back to, without the path: the callback is

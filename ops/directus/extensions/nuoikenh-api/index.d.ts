@@ -18,6 +18,7 @@ export interface ProxyOptions {
   fetch?: typeof fetch;
   log?: { warn(message: string): void; error(message: string): void };
 }
+export const PUBLISHED_SERVICE_TOKENS: readonly string[];
 export function createApiProxy(options: ProxyOptions): (req: ProxyRequest, res: ProxyResponse) => Promise<unknown>;
 declare const extension: { id: string; handler: (router: { use(path: string, handler: unknown): void }, context: { logger?: ProxyOptions['log'] }) => void };
 export default extension;

@@ -118,6 +118,12 @@ describe('Directus extension → api (nuoikenh#87, AC4)', () => {
     await unset({ method: 'GET', url: '/healthz', accountability: owner }, b.res);
     expect(b.out).toMatchObject({ status: 503 });
     expect(spy).not.toHaveBeenCalled();
+    // A token published in the repository (the old compose fallback) is treated as not configured.
+    const published = createApiProxy({ apiUrl, token: 'local-only-api-service-token-not-for-production', fetch: spy });
+    const c = fakeRes();
+    await published({ method: 'GET', url: '/healthz', accountability: owner }, c.res);
+    expect(c.out).toMatchObject({ status: 503, body: { error: 'api_not_configured' } });
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('mounts at /nuoikenh/api in Directus', () => {

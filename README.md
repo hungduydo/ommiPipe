@@ -20,6 +20,8 @@ Design (TL): `10-architecture/` in the PO repository: `architecture.md`, `tech-s
 
 ```bash
 pnpm i
+# Once: the api's service token (ADR-021). The api refuses to start without it; there is no default.
+echo "API_SERVICE_TOKEN=$(openssl rand -base64 48 | tr -d '\n')" >> .env
 docker compose up            # or: docker compose up -d --wait
 ```
 
