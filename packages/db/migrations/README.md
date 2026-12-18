@@ -40,3 +40,7 @@ reads them, and both are append-only for every role except closing the open peri
 with `TOKEN_KEK`) and `oauth_state_uses` (the single-use OAuth state), the roles `connector`, `publisher` and the
 login `connector_rw`, and `decrypt_token()`, which only `connector` and `publisher` may execute. `app` may write the
 envelope but reads only its non-secret columns.
+`0006_directus_login` (nuoikenh#89) is hand-written (`--custom`): the login `directus_rw` for Directus, a member of
+`app` with `CREATE` on `public` for its own `directus_*` tables. `migrate` sets its password from
+`DIRECTUS_DB_PASSWORD`, moves `directus_*` tables made earlier by the owner over to it, and fails if it owns
+anything else in `public` (`src/directus.ts`).

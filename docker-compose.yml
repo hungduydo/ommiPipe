@@ -66,6 +66,8 @@ services:
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-nuoikenh-local-app}
       # ... and the connector_rw password, the worker's token login (nuoikenh#86).
       CONNECTOR_DB_PASSWORD: ${CONNECTOR_DB_PASSWORD:-nuoikenh-local-connector}
+      # ... and the directus_rw password, Directus's login (nuoikenh#89).
+      DIRECTUS_DB_PASSWORD: ${DIRECTUS_DB_PASSWORD:-nuoikenh-local-directus}
       PGAPPNAME: migrate
     depends_on:
       postgres:
@@ -125,19 +127,28 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_DATABASE: ${POSTGRES_DB:-nuoikenh}
-      DB_USER: ${POSTGRES_USER:-nuoikenh}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-nuoikenh-local}
+      # Its own login, a member of app, never the owner (nuoikenh#89): what the owner does in Directus obeys
+      # the app's grants. check-db-login.mjs refuses to start Directus otherwise.
+      DB_USER: directus_rw
+      DB_PASSWORD: ${DIRECTUS_DB_PASSWORD:-nuoikenh-local-directus}
+      # Lax (the Directus default), pinned: ADR-021 relies on it so a cross-site form cannot post through
+      # the nuoikenh-api extension. check-db-login.mjs refuses None.
+      SESSION_COOKIE_SAME_SITE: lax
       ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL:-admin@example.com}
       ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD:-local-admin-change-me}
       TELEMETRY: 'false'
       # The nuoikenh-api endpoint extension calls the api with this token and the owner's user id (#87).
       NUOIKENH_API_URL: http://api:3000
       API_SERVICE_TOKEN: ${API_SERVICE_TOKEN:-}
+    # The login check runs first; then the image's own entrypoint and command, unchanged.
+    entrypoint: [/bin/sh, -c, 'node /nuoikenh/check-db-login.mjs && exec docker-entrypoint.sh "$$@"', --]
+    command: [/bin/sh, -c, node cli.js bootstrap && pm2-runtime start ecosystem.config.cjs]
     ports:
       - 127.0.0.1:${DIRECTUS_HOST_PORT:-8055}:8055
     volumes:
       - directus-uploads:/directus/uploads
       - ./ops/directus/extensions/nuoikenh-api:/directus/extensions/nuoikenh-api:ro
+      - ./ops/directus/check-db-login.mjs:/nuoikenh/check-db-login.mjs:ro
     healthcheck:
       test: [CMD-SHELL, 'wget -qO- http://127.0.0.1:8055/server/health || exit 1']
       interval: 10s
