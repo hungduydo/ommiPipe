@@ -1,7 +1,7 @@
 // Engine that builds a 2D Canvas character video from a JSON file (SceneSpec).
 // Skeleton follows standard 2D rigging: root at the hips, FK for arms/spine, IK for legs and the hand-on-hip arm.
 // Each frame is redrawn from scratch; everything is a function of the frame number, so renders are always deterministic.
-import React, {useLayoutEffect, useRef} from 'react';
+import React, {useLayoutEffect, useMemo, useRef} from 'react';
 import {AbsoluteFill, Audio, CalculateMetadataFunction, Sequence, spring, staticFile, useCurrentFrame} from 'remotion';
 import {fontFamily} from './font';
 
@@ -250,8 +250,11 @@ export const validateSpec = (spec: SceneSpec): string[] => {
   return err;
 };
 
-// Config currently being rendered (each composition renders only one spec at a time).
-type Resolved = {
+// Everything one CanvasScene instance draws from: the resolved spec, the drawing cursor (the current
+// actor, shot lighting and view, switched while a frame is drawn) and the caches. One per instance,
+// built by createSceneContext(spec) and passed down as the first argument, so two scenes in one page
+// never share state (nuoikenh#95).
+export type SceneContext = {
   fps: number;
   frames: number;
   cx: number;
@@ -270,7 +273,12 @@ type Resolved = {
   view: View; // view of the pose being computed right now
   motions: Record<string, MotionClip>;
   narration: Array<NarrationLine & {s: number; e: number}>;
-  key: string;
+  // Resolved key poses per actor + clip + view + travel (the contact solve depends on where the actor stands).
+  keyCache: Map<string, Pose[]>;
+  // Whole-frame poses per actor and frame (overlapping action needs the previous ~20 frames for every frame).
+  poseCache: Map<string, Pose>;
+  // Side view: far limbs are drawn this much darker while they are drawn (0 = not shaded).
+  farShade: number;
 };
 type Env = {preset: Preset; bg: typeof DEFAULTS.background; light: Light; block: boolean};
 type ActorR = {
@@ -286,8 +294,8 @@ type ActorR = {
   main: boolean;
   view?: View;
 };
-// switch the drawing context to one actor (pose functions read S.cx / S.ch / S.items)
-const useActor = (a: ActorR) => {
+// switch the scene context to one actor (pose functions read S.cx / S.ch / S.items)
+const useActor = (S: SceneContext, a: ActorR) => {
   S.cx = a.cx;
   S.ch = a.ch;
   S.items = a.items;
@@ -295,12 +303,9 @@ const useActor = (a: ActorR) => {
   S.phase = a.phase;
   S.actorView = a.view;
 };
-let S: Resolved;
-const configure = (spec: SceneSpec) => {
-  const key = JSON.stringify(spec);
-  if (S && S.key === key) return;
+export const createSceneContext = (spec: SceneSpec): SceneContext => {
   const fps = spec.fps ?? DEFAULTS.fps;
-  S = {
+  const S: SceneContext = {
     fps,
     frames: Math.round(spec.durationSec * fps),
     cx: spec.character?.x ?? DEFAULTS.character.x,
@@ -318,7 +323,9 @@ const configure = (spec: SceneSpec) => {
     view: 'front',
     motions: {...(spec.motions ?? {})},
     narration: (spec.narration ?? []).map((n) => ({...n, s: Math.round(n.start * fps), e: Math.round(n.end * fps)})),
-    key,
+    keyCache: new Map(),
+    poseCache: new Map(),
+    farShade: 0,
   };
   const mkEnv = (preset: Preset, mood: Mood, sun?: [number, number]): Env => {
     const base = MOODS[mood];
@@ -367,7 +374,7 @@ const configure = (spec: SceneSpec) => {
     };
   });
   const mainActor = S.actors.find((a) => a.main) ?? S.actors[0];
-  if (mainActor) useActor(mainActor);
+  if (mainActor) useActor(S, mainActor);
   const defPreset = spec.background?.preset ?? 'giza';
   const defMood = spec.background?.mood ?? 'sunset';
   S.envs = (spec.shots && spec.shots.length ? spec.shots : [{start: 0, end: spec.durationSec}]).map((sh) => ({
@@ -375,8 +382,7 @@ const configure = (spec: SceneSpec) => {
     s: Math.round(sh.start * fps),
     e: Math.round(sh.end * fps),
   }));
-  keyCache.clear();
-  poseCache.clear();
+  return S;
 };
 
 const W = 1080;
@@ -385,38 +391,38 @@ const GROUND = 1760;
 const BLEND = 8; // frames to blend from the previous action into the next one
 const TURN = 6; // frames of the turn when an actor switches between front and side view
 
-const itemAt = (f: number) => S.items.find((it) => f >= it.s && f < it.e);
-const sayAt = (f: number) => {
-  const it = itemAt(f);
+const itemAt = (S: SceneContext, f: number) => S.items.find((it) => f >= it.s && f < it.e);
+const sayAt = (S: SceneContext, f: number) => {
+  const it = itemAt(S, f);
   return it && it.type === 'say' ? it : undefined;
 };
-const clipOf = (id: string) => {
+const clipOf = (S: SceneContext, id: string) => {
   const c = S.motions[id];
   if (!c) throw new Error(`Motion "${id}" is not loaded (public/library/motions/${id}.json)`);
   return c;
 };
 // The clip a timeline item plays, in the item's view (side variant when there is one).
-const clipFor = (it: {type: string; view?: View}) => {
+const clipFor = (S: SceneContext, it: {type: string; view?: View}) => {
   const side = it.view === 'side' ? S.motions[`${it.type}@side`] : undefined;
-  return side ?? clipOf(it.type);
+  return side ?? clipOf(S, it.type);
 };
 // View at frame f: the active item's view, else the actor's view, else front.
-const viewAt = (f: number): View => itemAt(f)?.view ?? S.actorView ?? 'front';
+const viewAt = (S: SceneContext, f: number): View => itemAt(S, f)?.view ?? S.actorView ?? 'front';
 // Which motion clip plays at frame f, and where in its cycle.
-const clipStateAt = (f: number) => {
-  const it = itemAt(f);
+const clipStateAt = (S: SceneContext, f: number) => {
+  const it = itemAt(S, f);
   if (!it || it.type === 'say') return undefined;
-  const clip = clipFor(it);
+  const clip = clipFor(S, it);
   const local = f - it.s + S.phase;
   const k = clip.loop === false ? Math.min(0.9999, local / clip.frames) : (((local % clip.frames) + clip.frames) % clip.frames) / clip.frames;
   return {clip, k, cycle: Math.floor(local / clip.frames), start: it.s, item: it};
 };
 // Frames at which an 'impact' event fires (mallet hits the block), for sparks, sound and chisel marks.
-const impactFrames = () => {
+const impactFrames = (S: SceneContext) => {
   const out: number[] = [];
   for (const it of S.items) {
     if (it.type === 'say') continue;
-    const clip = clipFor(it);
+    const clip = clipFor(S, it);
     for (const ev of clip?.events ?? []) {
       if (ev.type !== 'impact') continue;
       for (let t = it.s + Math.ceil(clip.frames * ev.at); t < it.e; t += clip.frames) out.push(t);
@@ -424,24 +430,24 @@ const impactFrames = () => {
   }
   return out;
 };
-const impactAt = (f: number) => {
-  const st = clipStateAt(f);
+const impactAt = (S: SceneContext, f: number) => {
+  const st = clipStateAt(S, f);
   const ev = st?.clip.events?.find((e: {type: string}) => e.type === 'impact');
   if (!st || !ev || st.k < ev.at) return undefined;
   return {t: (st.k - ev.at) / (1 - ev.at), f0: st.start + st.cycle * st.clip.frames + Math.ceil(st.clip.frames * ev.at) - S.phase, hits: st.cycle, at: ev.at, k: st.k};
 };
-const hitsBefore = (f: number) => impactFrames().filter((t) => t <= f).length;
+const hitsBefore = (S: SceneContext, f: number) => impactFrames(S).filter((t) => t <= f).length;
 // Accumulated root motion (walking / running moves the actor and it stays where it stopped).
-const travelAt = (f: number) => {
+const travelAt = (S: SceneContext, f: number) => {
   let x = 0;
   for (const it of S.items) {
     if (it.type === 'say' || f < it.s) continue;
-    const tr = clipFor(it).travel ?? 0;
+    const tr = clipFor(S, it).travel ?? 0;
     if (tr) x += tr * (Math.min(f, it.e) - it.s);
   }
   return x;
 };
-const captionAt = (f: number) => {
+const captionAt = (S: SceneContext, f: number) => {
   // narration takes priority; outside narration, use the timeline item's caption (e.g. the source line at the end)
   const n = S.narration.find((x) => f >= x.s && f < x.e + 8);
   if (n) return {text: n.text, at: n.s};
@@ -455,14 +461,14 @@ const captionAt = (f: number) => {
 };
 
 const XFADE = 15; // crossfade frames on shot change
-const envAt = (f: number) => {
+const envAt = (S: SceneContext, f: number) => {
   const i = Math.max(0, S.envs.findIndex((e) => f >= e.s && f < e.e));
   const cur = S.envs[i] ?? S.envs[S.envs.length - 1];
   const prev = i > 0 ? S.envs[i - 1] : undefined;
   const a = prev ? Math.min(1, (f - cur.s) / XFADE) : 1;
   return {cur, prev: a < 1 ? prev : undefined, alpha: a};
 };
-const useEnv = (e: Env) => {
+const useEnv = (S: SceneContext, e: Env) => {
   S.bg = e.bg;
   S.light = e.light;
 };
@@ -540,7 +546,7 @@ const arcLerp = (pivot: V, A: V, B: V, t: number, dir: 1 | -1, bulge = 0) => {
 
 const INK = '#2b1610';
 const OUT = 7;
-const skinGrad = (ctx: CanvasRenderingContext2D) => {
+const skinGrad = (S: SceneContext, ctx: CanvasRenderingContext2D) => {
   const g = ctx.createLinearGradient(S.cx - 260, 0, S.cx + 300, 0);
   g.addColorStop(0, S.ch.skin[0]);
   g.addColorStop(0.45, S.ch.skin[1]);
@@ -549,7 +555,7 @@ const skinGrad = (ctx: CanvasRenderingContext2D) => {
 };
 
 // draw a rim light along the light-facing (right) side of a shape
-const rim = (ctx: CanvasRenderingContext2D, path: () => void, color = S.light.rim, w = 9) => {
+const rim = (S: SceneContext, ctx: CanvasRenderingContext2D, path: () => void, color = S.light.rim, w = 9) => {
   ctx.save();
   path();
   ctx.clip();
@@ -643,7 +649,7 @@ type Face = {mouth: number; blink: boolean; look: V; brow: number; kiltSway: num
 // Both shoulders and both hips sit almost on top of each other; the left (far) arm is mirrored so that
 // for BOTH arms the same sign means "forward": shL positive = forward, shR negative = forward
 // (front-view clips such as wave/point/jump therefore still read correctly in profile).
-const buildRig = (p: Pose, face: Face, view: View = S.view): Rig => {
+const buildRig = (S: SceneContext, p: Pose, face: Face, view: View = S.view): Rig => {
   const side = view === 'side';
   const hip = v(S.cx + p.travel + p.rootX, GROUND - 545 + p.rootY);
   const spineAng = -90 + p.spine;
@@ -729,8 +735,8 @@ const EASE: Record<string, (t: number) => number> = {
 };
 
 // Hand placed on a point with IK, converted back to FK angles (used by constraints and the contact solve).
-const armTo = (p: Pose, side: 'L' | 'R', target: V, pole: V, wr = 0): Pose => {
-  const r = buildRig(p, NOFACE);
+const armTo = (S: SceneContext, p: Pose, side: 'L' | 'R', target: V, pole: V, wr = 0): Pose => {
+  const r = buildRig(S, p, NOFACE);
   const sh = side === 'L' ? r.sL : r.sR;
   const {mid, end} = ik(sh, target, BONE.upper, BONE.fore, pole, 25);
   const down = r.chestAng + 180;
@@ -741,8 +747,8 @@ const armTo = (p: Pose, side: 'L' | 'R', target: V, pole: V, wr = 0): Pose => {
 };
 
 // 'block-contact': solve the right arm once so the mallet head lands on the top face of the block.
-const solveContact = (base: Pose): Pose => {
-  const r = buildRig(base, NOFACE);
+const solveContact = (S: SceneContext, base: Pose): Pose => {
+  const r = buildRig(S, base, NOFACE);
   const malletW = 80;
   const bottom = v(S.blockX + 150, 1266);
   const grip = sub(bottom, mul(dirDeg(malletW), 296));
@@ -755,17 +761,15 @@ const solveContact = (base: Pose): Pose => {
   return {...base, shR: norm180(uW - down), elR: norm180(fW - uW), wrR: norm180(handW - fW), mallet: -40};
 };
 
-// Resolved key poses per actor + clip (+ travel, since the contact solve depends on where the actor stands).
-const keyCache = new Map<string, Pose[]>();
-const resolvedKeys = (clip: MotionClip, travel: number): Pose[] => {
+const resolvedKeys = (S: SceneContext, clip: MotionClip, travel: number): Pose[] => {
   const ck = `${S.actorIdx}:${clip.id}:${S.view}:${Math.round(travel)}`;
-  const hit = keyCache.get(ck);
+  const hit = S.keyCache.get(ck);
   if (hit) return hit;
   let contact: Pose | undefined;
   const getContact = () => {
     if (!contact) {
       const ck2 = clip.keys.find((k) => k.solve === 'block-contact');
-      contact = solveContact({...REST, ...(ck2?.pose ?? {}), travel} as Pose);
+      contact = solveContact(S, {...REST, ...(ck2?.pose ?? {}), travel} as Pose);
     }
     return contact;
   };
@@ -778,12 +782,12 @@ const resolvedKeys = (clip: MotionClip, travel: number): Pose[] => {
     p.travel = travel;
     return p;
   });
-  keyCache.set(ck, out);
+  S.keyCache.set(ck, out);
   return out;
 };
 
-const sampleClip = (clip: MotionClip, k: number, travel: number): Pose => {
-  const keys = resolvedKeys(clip, travel);
+const sampleClip = (S: SceneContext, clip: MotionClip, k: number, travel: number): Pose => {
+  const keys = resolvedKeys(S, clip, travel);
   const ts = clip.keys.map((x) => x.t);
   for (let i = 0; i < ts.length - 1; i++) {
     if (k >= ts[i] && k < ts[i + 1]) {
@@ -803,7 +807,7 @@ const sampleClip = (clip: MotionClip, k: number, travel: number): Pose => {
 // Where a held papyrus sheet sits: in front of the chest (further forward in profile).
 const sheetAt = (r: Rig, view: View) => add(r.neck, view === 'side' ? v(150, 195) : v(10, 215));
 // Named IK targets that constraints can pin a hand to.
-const constraintTarget = (r: Rig, c: NonNullable<MotionClip['constraints']>[number], k: number, f: number): V => {
+const constraintTarget = (S: SceneContext, r: Rig, c: NonNullable<MotionClip['constraints']>[number], k: number, f: number): V => {
   const off = v(c.offset?.[0] ?? 0, c.offset?.[1] ?? 0);
   if (c.target === 'hip') return add(add(r.hip, rot(v(0, 0), r.rootTilt)), rot(off, r.rootTilt));
   if (c.target === 'oar') {
@@ -818,74 +822,73 @@ const constraintTarget = (r: Rig, c: NonNullable<MotionClip['constraints']>[numb
   return add(add(sheet, v(x * 1.3 + Math.sin(f * 0.9) * 4, -6 + line * 29 + Math.sin(f * 1.3) * 3)), off);
 };
 
-const applyConstraints = (p: Pose, clip: MotionClip, k: number, f: number): Pose => {
+const applyConstraints = (S: SceneContext, p: Pose, clip: MotionClip, k: number, f: number): Pose => {
   for (const c of clip.constraints ?? []) {
-    const r = buildRig(p, NOFACE);
+    const r = buildRig(S, p, NOFACE);
     const pole = c.limb === 'L' ? (c.target === 'hip' ? v(-1, 0.2) : v(-0.4, 1)) : v(0.6, 1);
-    p = armTo(p, c.limb, constraintTarget(r, c, k, f), pole, c.wrist ?? 0);
+    p = armTo(S, p, c.limb, constraintTarget(S, r, c, k, f), pole, c.wrist ?? 0);
   }
   return p;
 };
 
 // talk gesture weight (open/side) following the spoken lines
-const gestureOn = (t: number, g: Gesture) => {
-  const it = sayAt(Math.floor(t));
+const gestureOn = (S: SceneContext, t: number, g: Gesture) => {
+  const it = sayAt(S, Math.floor(t));
   return it && (it.gesture ?? 'open') === g && t >= it.s + 12 && t < it.e - 8 ? 1 : 0;
 };
 
-// A whole-frame pose depends only on (actor, frame, spec), so it is cached:
+// A whole-frame pose depends only on (actor, frame, spec), so it is cached on the context:
 // overlapping action in rigAt needs the poses of the previous ~20 frames for every frame.
-const poseCache = new Map<string, Pose>();
-const poseAt = (f: number): Pose => {
+const poseAt = (S: SceneContext, f: number): Pose => {
   if (Number.isInteger(f)) {
     const key = `${S.actorIdx}:${f}`;
-    const hit = poseCache.get(key);
+    const hit = S.poseCache.get(key);
     if (hit) return {...hit};
-    const p = computePose(f);
-    if (poseCache.size > 20000) poseCache.clear();
-    poseCache.set(key, p);
+    const p = computePose(S, f);
+    if (S.poseCache.size > 20000) S.poseCache.clear();
+    S.poseCache.set(key, p);
     return {...p};
   }
-  return computePose(f);
+  return computePose(S, f);
 };
 
-const actionPose = (f: number): Pose => {
+const actionPose = (S: SceneContext, f: number): Pose => {
   const prevView = S.view;
-  S.view = viewAt(f);
+  S.view = viewAt(S, f);
   try {
-    return actionPoseIn(f);
+    return actionPoseIn(S, f);
   } finally {
     S.view = prevView;
   }
 };
-const actionPoseIn = (f: number): Pose => {
-  const travel = travelAt(f);
-  const st = clipStateAt(f);
-  if (st) return applyConstraints(sampleClip(st.clip, st.k, travel), st.clip, st.k, f);
+const actionPoseIn = (S: SceneContext, f: number): Pose => {
+  const travel = travelAt(S, f);
+  const st = clipStateAt(S, f);
+  if (st) return applyConstraints(S, sampleClip(S, st.clip, st.k, travel), st.clip, st.k, f);
   // speaking (or nothing): idle clip + talk gesture overlays, with beats on syllables
-  const idle = clipFor({type: 'idle', view: S.view});
+  const idle = clipFor(S, {type: 'idle', view: S.view});
   const ik0 = ((f % idle.frames) + idle.frames) % idle.frames / idle.frames;
-  const p = sampleClip(idle, ik0, travel);
-  const say = sayAt(f);
+  const p = sampleClip(S, idle, ik0, travel);
+  const say = sayAt(S, f);
   const beat = say && f < say.e - 12 ? Math.max(0, Math.sin(f * 0.58)) : 0;
   if (say) p.head += Math.sin(f / 10) * 3 + Math.sin(f / 23) * 2;
   for (const g of ['open', 'side'] as Gesture[]) {
     const clip = S.motions[`talk-${g}${S.view === 'side' && S.motions[`talk-${g}@side`] ? '@side' : ''}`];
     if (!clip) continue;
-    const w = follow((t) => gestureOn(t, g), f, 0.16, 0.62);
+    const w = follow((t) => gestureOn(S, t, g), f, 0.16, 0.62);
     if (w < 0.001) continue;
-    const gp = sampleClip(clip, 0, travel);
+    const gp = sampleClip(S, clip, 0, travel);
     for (const field of clip.overlay ?? []) p[field] = lerp(p[field], gp[field] + beat * (clip.beat?.[field] ?? 0), w);
   }
   return p;
 };
 
-const computePose = (f: number): Pose => {
-  const p = actionPose(f);
+const computePose = (S: SceneContext, f: number): Pose => {
+  const p = actionPose(S, f);
   // blend out of the previous action over the first BLEND frames of an item
-  const it = itemAt(f);
+  const it = itemAt(S, f);
   if (it && f - it.s < BLEND && it.s > 0) {
-    const prev = poseAt(it.s - 1);
+    const prev = poseAt(S, it.s - 1);
     return mixPose(prev, p, smooth((f - it.s + 1) / (BLEND + 1)));
   }
   return p;
@@ -896,32 +899,32 @@ const lookOf = (it: ReturnType<typeof itemAt>): V => {
   return l === 'block' ? v(10, 6) : l === 'left' ? v(-10, 0) : l === 'right' ? v(10, -1) : v(0, 0);
 };
 
-const rigAt = (f: number): Rig => {
-  const st = clipStateAt(f);
-  const p = poseAt(f);
+const rigAt = (S: SceneContext, f: number): Rig => {
+  const st = clipStateAt(S, f);
+  const p = poseAt(S, f);
   // overlapping action: the head trails the chest, the kilt trails the hips
-  const chestSlow = follow((t) => poseAt(Math.floor(t)).chest + poseAt(Math.floor(t)).spine, f, 0.12, 0.7, 20);
-  const rootXSlow = follow((t) => poseAt(Math.floor(t)).rootX + poseAt(Math.floor(t)).travel, f, 0.08, 0.78, 20);
+  const chestSlow = follow((t) => poseAt(S, Math.floor(t)).chest + poseAt(S, Math.floor(t)).spine, f, 0.12, 0.7, 20);
+  const rootXSlow = follow((t) => poseAt(S, Math.floor(t)).rootX + poseAt(S, Math.floor(t)).travel, f, 0.08, 0.78, 20);
   p.head += (chestSlow - (p.chest + p.spine)) * 0.9;
-  const say = sayAt(f);
+  const say = sayAt(S, f);
   const syll = Math.abs(Math.sin(f * 0.58)) * (0.55 + 0.45 * Math.sin(f * 0.19));
   const speaking = !!say && f > say.s + 8 && f < say.e - 12;
-  const imp = impactAt(f);
+  const imp = impactAt(S, f);
   const impactNow = !!imp && imp.k < imp.at + 0.08;
   const clipLook = st?.clip.look;
   const sway = (rootXSlow - (p.rootX + p.travel)) * 1.6 - p.spine * 3;
-  return buildRig(p, {
+  return buildRig(S, p, {
     mouth: speaking ? syll : impactNow ? 0.7 : 0,
     blink: f % 91 < 4,
-    look: clipLook ? v(clipLook[0], clipLook[1]) : lookOf(itemAt(f)),
+    look: clipLook ? v(clipLook[0], clipLook[1]) : lookOf(itemAt(S, f)),
     brow: st?.clip.brow ?? (say ? Math.max(0, Math.sin(f / 13)) : 0),
     kiltSway: Math.max(-45, Math.min(45, sway)), // cloth trails the hips (clamped so a run does not tear it off)
-  }, viewAt(f));
+  }, viewAt(S, f));
 };
 
 /* ------------------------------ background ------------------------------ */
 
-const drawSky = (ctx: CanvasRenderingContext2D, f: number) => {
+const drawSky = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
   const sky = ctx.createLinearGradient(0, 0, 0, 1100);
   sky.addColorStop(0, S.bg.sky[0]);
   sky.addColorStop(0.45, S.bg.sky[1]);
@@ -957,7 +960,7 @@ const drawSky = (ctx: CanvasRenderingContext2D, f: number) => {
   ctx.fill();
 };
 
-const drawGiza = (ctx: CanvasRenderingContext2D) => {
+const drawGiza = (S: SceneContext, ctx: CanvasRenderingContext2D) => {
   // distant pyramids, with haze
   const pyr = (x: number, base: number, hgt: number, a: number) => {
     ctx.beginPath();
@@ -1004,7 +1007,7 @@ const drawGiza = (ctx: CanvasRenderingContext2D) => {
   ctx.fill();
 };
 
-const groundFill = (ctx: CanvasRenderingContext2D, y0: number) => {
+const groundFill = (S: SceneContext, ctx: CanvasRenderingContext2D, y0: number) => {
   const sand = ctx.createLinearGradient(0, y0, 0, H);
   sand.addColorStop(0, S.bg.sand[0]);
   sand.addColorStop(1, S.bg.sand[1]);
@@ -1019,7 +1022,7 @@ const groundFill = (ctx: CanvasRenderingContext2D, y0: number) => {
 };
 
 // Tura limestone quarry: white rock face cut into steps, block seams, quarried blocks scattered around.
-const drawQuarry = (ctx: CanvasRenderingContext2D) => {
+const drawQuarry = (S: SceneContext, ctx: CanvasRenderingContext2D) => {
   const lime = ctx.createLinearGradient(0, 0, W, 0);
   lime.addColorStop(0, '#b9ac93');
   lime.addColorStop(1, '#f3ead8');
@@ -1065,7 +1068,7 @@ const drawQuarry = (ctx: CanvasRenderingContext2D) => {
   // haze tinted by the sunlight
   ctx.fillStyle = `rgba(${S.light.pyramidLit},0.12)`;
   ctx.fillRect(0, 500, W, 800);
-  groundFill(ctx, 1290);
+  groundFill(S, ctx, 1290);
   // quarried blocks waiting to be shipped
   const blk = (x: number, y: number, w: number, h: number) => {
     ctx.fillStyle = '#efe5d1';
@@ -1082,7 +1085,7 @@ const drawQuarry = (ctx: CanvasRenderingContext2D) => {
 };
 
 // Nile riverbank: far bank with palms and a small pyramid, glittering water, a stone barge drifting across.
-const drawRiver = (ctx: CanvasRenderingContext2D, f: number) => {
+const drawRiver = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
   ctx.fillStyle = `rgba(${S.light.pyramid},0.55)`;
   ctx.beginPath();
   ctx.moveTo(760, 1010);
@@ -1129,7 +1132,7 @@ const drawRiver = (ctx: CanvasRenderingContext2D, f: number) => {
     ctx.fillRect(x, y, 60 + (i % 3) * 30, 4);
   }
   // stone barge drifts left to right over the whole shot
-  const env = envAt(f).cur;
+  const env = envAt(S, f).cur;
   const t = clamp01((f - env.s) / Math.max(1, env.e - env.s));
   const bx = lerp(-260, 1080, t);
   const by = 1250 + Math.sin(f / 12) * 5;
@@ -1175,7 +1178,7 @@ const drawRiver = (ctx: CanvasRenderingContext2D, f: number) => {
   ctx.stroke();
   ctx.restore();
   // near bank where the character stands + reeds
-  groundFill(ctx, 1430);
+  groundFill(S, ctx, 1430);
   ctx.strokeStyle = '#4f7d33';
   ctx.lineWidth = 7;
   for (let i = 0; i < 16; i++) {
@@ -1189,7 +1192,7 @@ const drawRiver = (ctx: CanvasRenderingContext2D, f: number) => {
 
 // On the deck of a stone barge: river and far bank behind, large hull side in the foreground, mast on the left,
 // limestone block lashed to the deck. The actor stands on the deck (ground ≈ 1640).
-const drawBoat = (ctx: CanvasRenderingContext2D, f: number) => {
+const drawBoat = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
   // far bank scrolls slowly left (the boat is moving)
   const drift = -f * 0.8;
   ctx.fillStyle = S.light.dunes[0];
@@ -1305,7 +1308,7 @@ const drawBoat = (ctx: CanvasRenderingContext2D, f: number) => {
 
 // Wide shot of the Giza work site: pyramid under construction fills the center, a haul ramp,
 // small teams hauling stone sledges up the ramp. No close-up stone block.
-const drawGizaWide = (ctx: CanvasRenderingContext2D, f: number) => {
+const drawGizaWide = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
   // finished pyramid in the distance
   ctx.fillStyle = `rgba(${S.light.pyramid},0.55)`;
   ctx.beginPath();
@@ -1398,7 +1401,7 @@ const drawGizaWide = (ctx: CanvasRenderingContext2D, f: number) => {
       ctx.stroke();
     }
   }
-  groundFill(ctx, 1320);
+  groundFill(S, ctx, 1320);
   // blocks waiting at the foot of the ramp
   ctx.fillStyle = '#efe5d1';
   ctx.strokeStyle = INK;
@@ -1409,25 +1412,25 @@ const drawGizaWide = (ctx: CanvasRenderingContext2D, f: number) => {
   }
 };
 
-const drawBackground = (ctx: CanvasRenderingContext2D, f: number) => {
+const drawBackground = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
   const paint = (e: Env, alpha: number) => {
-    useEnv(e);
+    useEnv(S, e);
     ctx.save();
     ctx.globalAlpha = alpha;
-    drawSky(ctx, f);
-    if (e.preset === 'quarry') drawQuarry(ctx);
-    else if (e.preset === 'river') drawRiver(ctx, f);
-    else if (e.preset === 'boat') drawBoat(ctx, f);
-    else if (e.preset === 'giza-wide') drawGizaWide(ctx, f);
-    else drawGiza(ctx);
+    drawSky(S, ctx, f);
+    if (e.preset === 'quarry') drawQuarry(S, ctx);
+    else if (e.preset === 'river') drawRiver(S, ctx, f);
+    else if (e.preset === 'boat') drawBoat(S, ctx, f);
+    else if (e.preset === 'giza-wide') drawGizaWide(S, ctx, f);
+    else drawGiza(S, ctx);
     ctx.restore();
   };
-  const {cur, prev, alpha} = envAt(f);
+  const {cur, prev, alpha} = envAt(S, f);
   if (prev) paint(prev, 1);
   paint(cur, alpha);
 };
 
-const drawBlock = (ctx: CanvasRenderingContext2D, hits: number) => {
+const drawBlock = (S: SceneContext, ctx: CanvasRenderingContext2D, hits: number) => {
   const x = S.blockX;
   const y = 1290;
   const w = 330;
@@ -1538,9 +1541,8 @@ const limbPath = (ctx: CanvasRenderingContext2D, A: V, B: V, C: V, prof: [number
 const ARM: [number, number, number, number, number] = [44, 48, 32, 34, 25];
 const LEG: [number, number, number, number, number] = [54, 52, 37, 39, 27];
 
-// far limbs in side view are drawn a little darker (shade) so near and far read apart
-let FAR_SHADE = 0;
-const strokeOrFill = (ctx: CanvasRenderingContext2D, pass: 'outline' | 'fill', skin: CanvasGradient | string) => {
+// far limbs in side view are drawn a little darker (S.farShade) so near and far read apart
+const strokeOrFill = (S: SceneContext, ctx: CanvasRenderingContext2D, pass: 'outline' | 'fill', skin: CanvasGradient | string) => {
   if (pass === 'outline') {
     ctx.lineWidth = OUT * 2;
     ctx.strokeStyle = INK;
@@ -1549,16 +1551,16 @@ const strokeOrFill = (ctx: CanvasRenderingContext2D, pass: 'outline' | 'fill', s
   } else {
     ctx.fillStyle = skin;
     ctx.fill();
-    if (FAR_SHADE > 0) {
-      ctx.fillStyle = `rgba(40,14,4,${FAR_SHADE})`;
+    if (S.farShade > 0) {
+      ctx.fillStyle = `rgba(40,14,4,${S.farShade})`;
       ctx.fill();
     }
   }
 };
 
-const drawLeg = (ctx: CanvasRenderingContext2D, hipP: V, knee: V, ank: V, skin: CanvasGradient, pass: 'outline' | 'fill', side = false) => {
+const drawLeg = (S: SceneContext, ctx: CanvasRenderingContext2D, hipP: V, knee: V, ank: V, skin: CanvasGradient, pass: 'outline' | 'fill', side = false) => {
   limbPath(ctx, hipP, knee, ank, LEG);
-  strokeOrFill(ctx, pass, skin);
+  strokeOrFill(S, ctx, pass, skin);
   if (side) {
     // profile foot: heel under the ankle, toes pointing forward, sandal sole underneath
     const foot = () => {
@@ -1571,7 +1573,7 @@ const drawLeg = (ctx: CanvasRenderingContext2D, hipP: V, knee: V, ank: V, skin: 
       ctx.closePath();
     };
     foot();
-    strokeOrFill(ctx, pass, skin);
+    strokeOrFill(S, ctx, pass, skin);
     if (pass === 'fill') {
       ctx.fillStyle = '#6b3f22';
       ctx.strokeStyle = '#3b2012';
@@ -1592,7 +1594,7 @@ const drawLeg = (ctx: CanvasRenderingContext2D, hipP: V, knee: V, ank: V, skin: 
   ctx.beginPath();
   ctx.ellipse(ank.x, ank.y + 26, 58, 20, 0, 0, Math.PI * 2);
   if (pass === 'outline') {
-    strokeOrFill(ctx, pass, skin);
+    strokeOrFill(S, ctx, pass, skin);
   } else {
     ctx.fillStyle = '#6b3f22';
     ctx.fill();
@@ -1606,13 +1608,13 @@ const drawLeg = (ctx: CanvasRenderingContext2D, hipP: V, knee: V, ank: V, skin: 
   }
 };
 
-const drawArm = (ctx: CanvasRenderingContext2D, s: V, e: V, w: V, h: V, handAng: number, skin: CanvasGradient, pass: 'outline' | 'fill', band: boolean) => {
+const drawArm = (S: SceneContext, ctx: CanvasRenderingContext2D, s: V, e: V, w: V, h: V, handAng: number, skin: CanvasGradient, pass: 'outline' | 'fill', band: boolean) => {
   limbPath(ctx, s, e, w, ARM);
-  strokeOrFill(ctx, pass, skin);
+  strokeOrFill(S, ctx, pass, skin);
   // hand: its own bone, rotating at the wrist
   ctx.beginPath();
   ctx.ellipse(h.x, h.y, 36, 30, handAng, 0, Math.PI * 2);
-  strokeOrFill(ctx, pass, skin);
+  strokeOrFill(S, ctx, pass, skin);
   if (pass === 'fill') {
     ctx.strokeStyle = 'rgba(43,22,16,0.8)';
     ctx.lineWidth = 4;
@@ -1639,7 +1641,7 @@ const drawArm = (ctx: CanvasRenderingContext2D, s: V, e: V, w: V, h: V, handAng:
   }
 };
 
-const drawTorso = (ctx: CanvasRenderingContext2D, r: Rig, skin: CanvasGradient) => {
+const drawTorso = (S: SceneContext, ctx: CanvasRenderingContext2D, r: Rig, skin: CanvasGradient) => {
   const {neck, sL, sR, hip, waist} = r;
   const dc = dirDeg(r.chestAng); // chest "up" direction
   const pc = dirDeg(r.chestAng + 90); // rightward along the chest
@@ -1674,7 +1676,7 @@ const drawTorso = (ctx: CanvasRenderingContext2D, r: Rig, skin: CanvasGradient) 
   ctx.stroke();
   ctx.fillStyle = skin;
   ctx.fill();
-  rim(ctx, path);
+  rim(S, ctx, path);
   // pecs follow the chest frame, abs follow the lower-back frame
   ctx.save();
   path();
@@ -1737,7 +1739,7 @@ const drawTorso = (ctx: CanvasRenderingContext2D, r: Rig, skin: CanvasGradient) 
   }
 };
 
-const drawKilt = (ctx: CanvasRenderingContext2D, r: Rig) => {
+const drawKilt = (S: SceneContext, ctx: CanvasRenderingContext2D, r: Rig) => {
   ctx.save();
   ctx.translate(r.hip.x, r.hip.y);
   ctx.rotate(r.rootTilt);
@@ -1772,7 +1774,7 @@ const drawKilt = (ctx: CanvasRenderingContext2D, r: Rig) => {
     ctx.stroke();
   }
   ctx.restore();
-  rim(ctx, path, S.light.rimCloth);
+  rim(S, ctx, path, S.light.rimCloth);
   // red belt, front flap
   ctx.fillStyle = S.ch.belt;
   ctx.strokeStyle = INK;
@@ -1793,7 +1795,7 @@ const drawKilt = (ctx: CanvasRenderingContext2D, r: Rig) => {
   ctx.restore();
 };
 
-const drawHead = (ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: CanvasGradient) => {
+const drawHead = (S: SceneContext, ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: CanvasGradient) => {
   const {head, neck} = r;
   // neck
   capsulePath(ctx, neck, add(head, rot(v(0, 60), r.headTilt)), 46, 46);
@@ -1844,7 +1846,7 @@ const drawHead = (ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: Canvas
   ctx.fillStyle = fg;
   face();
   ctx.fill();
-  rim(ctx, face);
+  rim(S, ctx, face);
   // beard: dark patch + stubble dots
   ctx.save();
   if (!S.ch.beard) ctx.globalAlpha = 0;
@@ -2008,7 +2010,7 @@ const drawHead = (ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: Canvas
     ctx.quadraticCurveTo(0, -90 - i * 22, 100 - i * 10, -60 - i * 22);
     ctx.stroke();
   }
-  rim(ctx, wrap);
+  rim(S, ctx, wrap);
   const tail = (off: number, l: number) => {
     const w1 = Math.sin(f / 6 + off) * 22;
     const w2 = Math.sin(f / 6 + off + 1.4) * 30;
@@ -2031,7 +2033,7 @@ const drawHead = (ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: Canvas
 
 /* ---- side view (profile facing screen right) ---- */
 
-const drawTorsoSide = (ctx: CanvasRenderingContext2D, r: Rig, skin: CanvasGradient) => {
+const drawTorsoSide = (S: SceneContext, ctx: CanvasRenderingContext2D, r: Rig, skin: CanvasGradient) => {
   const {neck, hip, waist} = r;
   const dc = dirDeg(r.chestAng); // up along the chest
   const pc = dirDeg(r.chestAng + 90); // forward along the chest
@@ -2070,7 +2072,7 @@ const drawTorsoSide = (ctx: CanvasRenderingContext2D, r: Rig, skin: CanvasGradie
   ctx.stroke();
   ctx.fillStyle = skin;
   ctx.fill();
-  rim(ctx, path);
+  rim(S, ctx, path);
   ctx.save();
   path();
   ctx.clip();
@@ -2128,7 +2130,7 @@ const drawTorsoSide = (ctx: CanvasRenderingContext2D, r: Rig, skin: CanvasGradie
   ctx.restore();
 };
 
-const drawKiltSide = (ctx: CanvasRenderingContext2D, r: Rig) => {
+const drawKiltSide = (S: SceneContext, ctx: CanvasRenderingContext2D, r: Rig) => {
   ctx.save();
   ctx.translate(r.hip.x, r.hip.y);
   ctx.rotate(r.rootTilt);
@@ -2162,7 +2164,7 @@ const drawKiltSide = (ctx: CanvasRenderingContext2D, r: Rig) => {
     ctx.stroke();
   }
   ctx.restore();
-  rim(ctx, path, S.light.rimCloth);
+  rim(S, ctx, path, S.light.rimCloth);
   ctx.fillStyle = S.ch.belt;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 5;
@@ -2183,7 +2185,7 @@ const drawKiltSide = (ctx: CanvasRenderingContext2D, r: Rig) => {
   ctx.restore();
 };
 
-const drawHeadSide = (ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: CanvasGradient) => {
+const drawHeadSide = (S: SceneContext, ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: CanvasGradient) => {
   const {head, neck} = r;
   capsulePath(ctx, neck, add(head, rot(v(-18, 64), r.headTilt)), 44, 44);
   ctx.lineWidth = OUT * 2;
@@ -2223,7 +2225,7 @@ const drawHeadSide = (ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: Ca
   ctx.fillStyle = fg;
   face();
   ctx.fill();
-  rim(ctx, face);
+  rim(S, ctx, face);
   // beard along the jaw and chin
   if (S.ch.beard) {
     ctx.save();
@@ -2388,7 +2390,7 @@ const drawHeadSide = (ctx: CanvasRenderingContext2D, r: Rig, f: number, skin: Ca
     ctx.quadraticCurveTo(-10, -96 - i * 22, -110 + i * 6, -34 - i * 26);
     ctx.stroke();
   }
-  rim(ctx, wrap);
+  rim(S, ctx, wrap);
   const tail = (off: number, l: number) => {
     const w1 = Math.sin(f / 6 + off) * 22;
     const w2 = Math.sin(f / 6 + off + 1.4) * 30;
@@ -2533,31 +2535,31 @@ const drawOar = (ctx: CanvasRenderingContext2D, r: Rig) => {
   ctx.lineCap = 'butt';
 };
 
-const drawCharacter = (ctx: CanvasRenderingContext2D, f: number) => {
-  const r = rigAt(f);
-  const skin = skinGrad(ctx);
-  const view = viewAt(f);
+const drawCharacter = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
+  const r = rigAt(S, f);
+  const skin = skinGrad(S, ctx);
+  const view = viewAt(S, f);
   // shadow under the feet
   ctx.fillStyle = 'rgba(70,25,15,0.35)';
   ctx.beginPath();
   if (view === 'side') ctx.ellipse(r.hip.x + 10, GROUND + 4, 210, 30, 0, 0, Math.PI * 2);
   else ctx.ellipse(r.hip.x - 60, GROUND + 4, 260, 34, 0, 0, Math.PI * 2); // follows root motion
   ctx.fill();
-  if (view === 'side') return drawCharacterSide(ctx, f, r, skin);
-  const act = itemAt(f)?.type;
+  if (view === 'side') return drawCharacterSide(S, ctx, f, r, skin);
+  const act = itemAt(S, f)?.type;
   const leftFront = act === 'write' || act === 'row'; // left hand holds an item in front of the body
   const drawLeftArm = () => {
-    drawArm(ctx, r.sL, r.eL, r.wL, r.hL, r.handAngL, skin, 'outline', true);
-    drawArm(ctx, r.sL, r.eL, r.wL, r.hL, r.handAngL, skin, 'fill', true);
+    drawArm(S, ctx, r.sL, r.eL, r.wL, r.hL, r.handAngL, skin, 'outline', true);
+    drawArm(S, ctx, r.sL, r.eL, r.wL, r.hL, r.handAngL, skin, 'fill', true);
   };
   if (!leftFront) drawLeftArm();
   // legs: stroke both outlines first, then fill, so the seam doesn't show
-  drawLeg(ctx, r.hipL, r.kneeL, r.ankL, skin, 'outline');
-  drawLeg(ctx, r.hipR, r.kneeR, r.ankR, skin, 'outline');
-  drawLeg(ctx, r.hipL, r.kneeL, r.ankL, skin, 'fill');
-  drawLeg(ctx, r.hipR, r.kneeR, r.ankR, skin, 'fill');
-  drawTorso(ctx, r, skin);
-  drawKilt(ctx, r);
+  drawLeg(S, ctx, r.hipL, r.kneeL, r.ankL, skin, 'outline');
+  drawLeg(S, ctx, r.hipR, r.kneeR, r.ankR, skin, 'outline');
+  drawLeg(S, ctx, r.hipL, r.kneeL, r.ankL, skin, 'fill');
+  drawLeg(S, ctx, r.hipR, r.kneeR, r.ankR, skin, 'fill');
+  drawTorso(S, ctx, r, skin);
+  drawKilt(S, ctx, r);
   const prop = S.actors[S.actorIdx]?.prop ?? 'mallet';
   if (prop === 'papyrus') {
     if (act === 'write') drawPapyrus(ctx, r, f);
@@ -2567,9 +2569,9 @@ const drawCharacter = (ctx: CanvasRenderingContext2D, f: number) => {
   if (leftFront) drawLeftArm();
   // layer order: when the mallet is raised behind the head, draw right arm + mallet before the head (so it sits behind)
   const behindHead = r.hR.y < r.head.y + 60;
-  const drawRightArm = () => drawRightArmAndProp(ctx, f, r, skin, prop);
+  const drawRightArm = () => drawRightArmAndProp(S, ctx, f, r, skin, prop);
   if (behindHead) drawRightArm();
-  drawHead(ctx, r, f, skin);
+  drawHead(S, ctx, r, f, skin);
   if (!behindHead) drawRightArm();
   return r;
 };
@@ -2598,50 +2600,50 @@ const drawScroll = (ctx: CanvasRenderingContext2D, r: Rig) => {
 };
 
 // right arm with the mallet (and its motion trail during the swing)
-const drawRightArmAndProp = (ctx: CanvasRenderingContext2D, f: number, r: Rig, skin: CanvasGradient, prop: Prop) => {
-  const hs = prop === 'mallet' ? clipStateAt(f) : undefined;
+const drawRightArmAndProp = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number, r: Rig, skin: CanvasGradient, prop: Prop) => {
+  const hs = prop === 'mallet' ? clipStateAt(S, f) : undefined;
   const tr = hs?.clip.trail;
   if (hs && tr) {
     const k = hs.k;
     if (k > tr[0] && k < tr[1]) {
       for (let i = 3; i >= 1; i--) {
-        const p = rigAt(f - i * 0.6);
+        const p = rigAt(S, f - i * 0.6);
         drawMallet(ctx, p.hR, p.mallet, 0.12 * (4 - i));
       }
     }
   }
   if (prop === 'mallet') drawMallet(ctx, r.hR, r.mallet);
-  drawArm(ctx, r.sR, r.eR, r.wR, r.hR, r.handAngR, skin, 'outline', true);
-  drawArm(ctx, r.sR, r.eR, r.wR, r.hR, r.handAngR, skin, 'fill', true);
+  drawArm(S, ctx, r.sR, r.eR, r.wR, r.hR, r.handAngR, skin, 'outline', true);
+  drawArm(S, ctx, r.sR, r.eR, r.wR, r.hR, r.handAngR, skin, 'fill', true);
 };
 
 // Side view layer order, back to front: far (left) arm, far leg, near leg, torso, kilt, held items, head,
 // near (right) arm with its prop. Far limbs are shaded darker.
-const drawCharacterSide = (ctx: CanvasRenderingContext2D, f: number, r: Rig, skin: CanvasGradient) => {
-  const act = itemAt(f)?.type;
+const drawCharacterSide = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number, r: Rig, skin: CanvasGradient) => {
+  const act = itemAt(S, f)?.type;
   const prop = S.actors[S.actorIdx]?.prop ?? 'mallet';
-  FAR_SHADE = 0.22;
-  drawArm(ctx, r.sL, r.eL, r.wL, r.hL, r.handAngL, skin, 'outline', true);
-  drawArm(ctx, r.sL, r.eL, r.wL, r.hL, r.handAngL, skin, 'fill', true);
-  drawLeg(ctx, r.hipL, r.kneeL, r.ankL, skin, 'outline', true);
-  drawLeg(ctx, r.hipL, r.kneeL, r.ankL, skin, 'fill', true);
-  FAR_SHADE = 0;
-  drawLeg(ctx, r.hipR, r.kneeR, r.ankR, skin, 'outline', true);
-  drawLeg(ctx, r.hipR, r.kneeR, r.ankR, skin, 'fill', true);
-  drawTorsoSide(ctx, r, skin);
-  drawKiltSide(ctx, r);
+  S.farShade = 0.22;
+  drawArm(S, ctx, r.sL, r.eL, r.wL, r.hL, r.handAngL, skin, 'outline', true);
+  drawArm(S, ctx, r.sL, r.eL, r.wL, r.hL, r.handAngL, skin, 'fill', true);
+  drawLeg(S, ctx, r.hipL, r.kneeL, r.ankL, skin, 'outline', true);
+  drawLeg(S, ctx, r.hipL, r.kneeL, r.ankL, skin, 'fill', true);
+  S.farShade = 0;
+  drawLeg(S, ctx, r.hipR, r.kneeR, r.ankR, skin, 'outline', true);
+  drawLeg(S, ctx, r.hipR, r.kneeR, r.ankR, skin, 'fill', true);
+  drawTorsoSide(S, ctx, r, skin);
+  drawKiltSide(S, ctx, r);
   if (prop === 'papyrus') {
     if (act === 'write') drawPapyrus(ctx, r, f, 'side');
     else drawScroll(ctx, r);
   }
   if (prop === 'oar') drawOar(ctx, r);
-  drawHeadSide(ctx, r, f, skin);
-  drawRightArmAndProp(ctx, f, r, skin, prop);
+  drawHeadSide(S, ctx, r, f, skin);
+  drawRightArmAndProp(S, ctx, f, r, skin, prop);
   return r;
 };
 /* ------------------------------ effects ------------------------------ */
 
-const drawDust = (ctx: CanvasRenderingContext2D, f: number) => {
+const drawDust = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
   const r = rng(42);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -2661,11 +2663,11 @@ const drawDust = (ctx: CanvasRenderingContext2D, f: number) => {
   ctx.restore();
 };
 
-const drawImpact = (ctx: CanvasRenderingContext2D, f: number) => {
-  const imp = impactAt(f);
+const drawImpact = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
+  const imp = impactAt(S, f);
   if (!imp) return;
   const {t, hits} = imp; // t: 0 → 1 after the hit
-  const r0 = rigAt(imp.f0);
+  const r0 = rigAt(S, imp.f0);
   const head = add(r0.hR, v(Math.cos(r0.mallet) * 280, Math.sin(r0.mallet) * 280));
   const hit = v(head.x, Math.max(1246, head.y + 20));
   ctx.save();
@@ -2719,11 +2721,11 @@ const drawVignette = (ctx: CanvasRenderingContext2D) => {
   ctx.fillRect(0, 0, W, H);
 };
 
-const drawFrame = (ctx: CanvasRenderingContext2D, f: number) => {
+const drawFrame = (S: SceneContext, ctx: CanvasRenderingContext2D, f: number) => {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, W, H);
   const mainA = S.actors.find((a) => a.main) ?? S.actors[0];
-  if (mainA) useActor(mainA);
+  if (mainA) useActor(S, mainA);
   // camera: follow the scene camera (if any), otherwise slow push-in; shake on impact
   const tcam = smooth(f / Math.max(1, S.frames - 1));
   const cam = S.camera
@@ -2731,11 +2733,11 @@ const drawFrame = (ctx: CanvasRenderingContext2D, f: number) => {
     : {zoom: 1 + (f / S.frames) * 0.06, x: W / 2, y: H * 0.6};
   let sx = 0;
   let sy = 0;
-  if (envAt(f).cur.preset === 'boat') {
+  if (envAt(S, f).cur.preset === 'boat') {
     sx += Math.sin(f / 31) * 4;
     sy += Math.sin(f / 23) * 6;
   }
-  const imp = impactAt(f);
+  const imp = impactAt(S, f);
   if (imp) {
     if (imp.k < imp.at + 0.1) {
       sx = Math.sin(f * 11) * 9;
@@ -2750,26 +2752,26 @@ const drawFrame = (ctx: CanvasRenderingContext2D, f: number) => {
   ctx.translate(W / 2 + sx, H * 0.6 + sy);
   ctx.scale(cam.zoom, cam.zoom);
   ctx.translate(-camX, -camY);
-  drawBackground(ctx, f);
-  const ev = envAt(f);
+  drawBackground(S, ctx, f);
+  const ev = envAt(S, f);
   const blockA = (ev.cur.block ? ev.alpha : 0) + (ev.prev?.block ? 1 - ev.alpha : 0);
   if (blockA > 0.01) {
     ctx.save();
     ctx.globalAlpha = Math.min(1, blockA);
-    drawBlock(ctx, hitsBefore(f));
+    drawBlock(S, ctx, hitsBefore(S, f));
     ctx.restore();
   }
-  useEnv(ev.cur); // character takes the current shot's lighting
+  useEnv(S, ev.cur); // character takes the current shot's lighting
   // far actors (feet higher on screen) are drawn first
   for (const a of [...S.actors].sort((p, q) => p.ground - q.ground)) {
-    useActor(a);
+    useActor(S, a);
     // turning between front and side: narrow the figure for a few frames so the switch reads as a turn
-    const it = itemAt(f);
-    const turnT = it && it.s > 0 && viewAt(it.s - 1) !== viewAt(f) ? (f - it.s) / TURN : 1;
+    const it = itemAt(S, f);
+    const turnT = it && it.s > 0 && viewAt(S, it.s - 1) !== viewAt(S, f) ? (f - it.s) / TURN : 1;
     const turn = turnT < 1 ? 0.72 + 0.28 * smooth(turnT) : 1;
     ctx.save();
     if (turn < 1) {
-      const px = a.cx + travelAt(f) * a.scale * (a.flip ? -1 : 1); // hips on screen
+      const px = a.cx + travelAt(S, f) * a.scale * (a.flip ? -1 : 1); // hips on screen
       ctx.translate(px, a.ground);
       ctx.scale(turn, 1);
       ctx.translate(-px, -a.ground);
@@ -2777,11 +2779,11 @@ const drawFrame = (ctx: CanvasRenderingContext2D, f: number) => {
     ctx.translate(a.cx, a.ground);
     ctx.scale(a.flip ? -a.scale : a.scale, a.scale);
     ctx.translate(-a.cx, -GROUND);
-    drawCharacter(ctx, f);
-    if (a.prop === 'mallet') drawImpact(ctx, f);
+    drawCharacter(S, ctx, f);
+    if (a.prop === 'mallet') drawImpact(S, ctx, f);
     ctx.restore();
   }
-  if (mainA) useActor(mainA);
+  if (mainA) useActor(S, mainA);
   if (S.light.tint) {
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
@@ -2789,15 +2791,15 @@ const drawFrame = (ctx: CanvasRenderingContext2D, f: number) => {
     ctx.fillRect(-100, -100, W + 200, H + 200);
     ctx.restore();
   }
-  drawDust(ctx, f);
+  drawDust(S, ctx, f);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawVignette(ctx);
 };
 
 /* ------------------------------ React ------------------------------ */
 
-const Caption: React.FC<{f: number}> = ({f}) => {
-  const cur = captionAt(f);
+const Caption: React.FC<{S: SceneContext; f: number}> = ({S, f}) => {
+  const cur = captionAt(S, f);
   if (!cur) return null;
   const s = spring({frame: f - cur.at - 3, fps: S.fps, config: {damping: 14}});
   return (
@@ -2822,18 +2824,21 @@ const Caption: React.FC<{f: number}> = ({f}) => {
 };
 
 export const CanvasScene: React.FC<SceneSpec> = (spec) => {
-  configure(spec);
+  // Same key as the old module-level configure(): an equal spec keeps its context and caches across frames.
+  const key = JSON.stringify(spec);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const S = useMemo(() => createSceneContext(spec), [key]);
   const f = useCurrentFrame();
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d');
-    if (ctx) drawFrame(ctx, f);
-  }, [f, spec]);
-  const impacts = impactFrames();
+    if (ctx) drawFrame(S, ctx, f);
+  }, [f, S]);
+  const impacts = impactFrames(S);
   return (
     <AbsoluteFill style={{fontFamily, background: '#000'}}>
       <canvas ref={ref} width={W} height={H} style={{width: W, height: H}} />
-      <Caption f={f} />
+      <Caption S={S} f={f} />
       {S.audio.ambience ? <Audio src={staticFile(S.audio.ambience)} volume={S.narration.length ? 0.25 : 0.5} loop /> : null}
       {S.narration.map((n) =>
         n.audio ? (

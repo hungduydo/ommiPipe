@@ -17,6 +17,7 @@ refuses to run outside the image.
 
 A frame passes when at most TOLERANCE of its pixels differ by more than THRESHOLD (0–255).
 """
+import json
 import os
 import shutil
 import subprocess
@@ -39,6 +40,9 @@ CASES = [
     ('scenes/tho-da.json', 31, 1.0),
     ('scenes/side-actions.json', 60, 1.0),
 ]
+# Two CanvasScene instances in one page (tests/compositions, nuoikenh#95): each half of the frame must equal
+# that scene rendered alone, pixel for pixel.
+PAIR = ('scenes/hapi-dem.json', 'scenes/side-actions.json', 60, 0.5)
 THRESHOLD = 8
 TOLERANCE = 0.001
 GOLDEN = 'tests/golden'
@@ -50,13 +54,13 @@ def name(scene, frame, scale):
     return f"{os.path.splitext(os.path.basename(scene))[0]}-{frame:04d}{suffix}.png"
 
 
-def bundle(dest):
+def bundle(dest, entry='src/index.ts'):
     """One webpack bundle for every case (public/ included, so fonts load from disk)."""
-    subprocess.run(['npx', 'remotion', 'bundle', 'src/index.ts', f'--out-dir={dest}', '--log=error'], check=True)
+    subprocess.run(['npx', 'remotion', 'bundle', entry, f'--out-dir={dest}', '--log=error'], check=True)
 
 
-def render(bundle_dir, scene, frame, scale, dest):
-    subprocess.run(['npx', 'remotion', 'still', bundle_dir, 'CanvasScene', dest, f'--frame={frame}',
+def render(bundle_dir, scene, frame, scale, dest, composition='CanvasScene'):
+    subprocess.run(['npx', 'remotion', 'still', bundle_dir, composition, dest, f'--frame={frame}',
                     f'--scale={scale}', f'--props={scene}', '--log=error'], check=True)
 
 
@@ -74,6 +78,33 @@ def identical(a, b):
     x = np.asarray(Image.open(a).convert('RGBA'))
     y = np.asarray(Image.open(b).convert('RGBA'))
     return x.shape == y.shape and bool((x == y).all())
+
+
+def pair_check(tmp, bundle_dir):
+    """The two-scene composition: each half equals its scene alone. Returns a failure message or None."""
+    a, b, frame, scale = PAIR
+    tests_bundle = os.path.join(tmp, 'bundle-tests')
+    bundle(tests_bundle, 'tests/compositions/index.ts')
+    props = os.path.join(tmp, 'pair-props.json')
+    with open(props, 'w') as fh:
+        json.dump({'a': json.load(open(a)), 'b': json.load(open(b))}, fh)
+    pair = os.path.join(tmp, 'pair.png')
+    render(tests_bundle, os.path.abspath(props), frame, scale, os.path.abspath(pair), composition='TwoScenes')
+    both = np.asarray(Image.open(pair).convert('RGBA'))
+    half = both.shape[1] // 2
+    bad = []
+    for i, scene in enumerate((a, b)):
+        alone = os.path.join(tmp, f'alone-{i}.png')
+        render(bundle_dir, scene, frame, scale, os.path.abspath(alone))
+        x = np.asarray(Image.open(alone).convert('RGBA'))
+        y = both[:, i * half:(i + 1) * half]
+        if x.shape != y.shape or not (x == y).all():
+            bad.append(os.path.basename(scene))
+    label = f'two-scenes-{frame:04d}.png'
+    if bad:
+        return f'{label}: in one page, {", ".join(bad)} differ from the scene alone (render kept at {keep(pair, label)})'
+    print(f'ok      {label}  both halves equal their scene alone')
+    return None
 
 
 def keep(path, label):
@@ -120,11 +151,17 @@ def main(argv):
             print(f"{'ok      ' if ok else 'DIFF    '}{ref}  changed={frac:.4%} max={mx}")
             if not ok:
                 failed.append(f'{ref} (new render kept at {keep(out, label)})')
+        if not update:
+            problem = pair_check(tmp, bundle_dir)
+            if problem:
+                failed.append(problem)
+                print(f'DIFF    {problem}')
     if failed:
         print(f'\n{len(failed)} golden check(s) failed:\n  ' + '\n  '.join(failed))
         return 1
     if not update:
-        print('\nAll golden frames match' + (', and every case renders identically twice' if repeat else ''))
+        print('\nAll golden frames match, two scenes in one page draw as they do alone'
+              + (', and every case renders identically twice' if repeat else ''))
     return 0
 
 
