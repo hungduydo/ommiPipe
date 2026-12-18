@@ -145,6 +145,43 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
       expect({ niche: await listNichePeriods(rw, c.id), status: await statusPeriods(c.id) }).toEqual(before);
     });
 
+    it('a temp table of the same name cannot catch the trigger rows: they land in public.* (TL review, bounce 2)', async () => {
+      // A separate app_rw session, because temp tables belong to the session. The api's PATCH /channels/:id
+      // runs updateChannelSettings on its own pooled session, so this is the same code path, with the
+      // attacker's temp tables in place.
+      const attacker = new pg.Client({ connectionString: db.runtimeUrl });
+      await attacker.connect();
+      try {
+        await attacker.query(`create temp table channel_niche_periods (channel_id uuid, niche_id uuid, from_date date, to_date date)`);
+        await attacker.query(`create temp table channel_status_periods (channel_id uuid, status text, from_ts timestamptz, to_ts timestamptz)`);
+        const next = await createNiche(attacker, { name: `niche ${randomUUID()}` });
+        const { rows } = await attacker.query<{ id: string; niche_id: string }>(
+          `insert into channels (niche_id, platform, external_account_id, display_name, language, timezone, status)
+           values ($1, 'threads', $2, 'A page', 'en', 'UTC', 'setup') returning id, niche_id`,
+          [(await niche()).id, randomUUID()],
+        );
+        const c = rows[0]!;
+        await updateChannelSettings(attacker, c.id, { niche_id: next.id });
+        await attacker.query(`update channels set status = 'active' where id = $1`, [c.id]);
+
+        const caught = await attacker.query<{ n: number }>(
+          `select (select count(*) from pg_temp.channel_niche_periods)::int + (select count(*) from pg_temp.channel_status_periods)::int as n`,
+        );
+        expect(caught.rows[0]!.n).toBe(0);
+        const niches = await db.pool.query(`select niche_id, to_date is null as open from public.channel_niche_periods where channel_id = $1 order by from_date, to_date nulls last`, [c.id]);
+        expect(niches.rows).toEqual([
+          { niche_id: c.niche_id, open: false },
+          { niche_id: next.id, open: true },
+        ]);
+        expect(await statusPeriods(c.id)).toEqual([
+          { status: 'setup', open: false },
+          { status: 'active', open: true },
+        ]);
+      } finally {
+        await attacker.end();
+      }
+    });
+
     it('for the owner, closing the open period is the one update allowed, and only once', async () => {
       const c = await channel();
       await expect(db.pool.query(`update channel_niche_periods set to_date = from_date + 1 where channel_id = $1 and to_date is null`, [c.id])).resolves.toMatchObject({ rowCount: 1 });

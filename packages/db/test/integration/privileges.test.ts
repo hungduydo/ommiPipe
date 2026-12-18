@@ -154,6 +154,20 @@ describe('the app role', () => {
     expect(columns.rowCount).toBe(0);
   });
 
+  it('every SECURITY DEFINER function pins search_path with pg_temp last, so a caller temp table cannot shadow a table (TL on nuoikenh#84)', async () => {
+    const { rows } = await db.pool.query<{ name: string; config: string[] | null }>(
+      `select proname as name, proconfig as config from pg_proc where pronamespace = 'public'::regnamespace and prosecdef order by 1`,
+    );
+    expect(rows.length).toBeGreaterThanOrEqual(5);
+    for (const { name, config } of rows) {
+      const path = (config ?? []).find((c) => c.startsWith('search_path='));
+      expect(path, name).toBeDefined();
+      const entries = path!.slice('search_path='.length).split(',').map((e) => e.trim().replace(/^"|"$/g, ''));
+      expect(entries.at(-1), `${name}: ${path}`).toBe('pg_temp');
+      expect(entries[0], `${name}: ${path}`).toBe('pg_catalog');
+    }
+  });
+
   it('owns nothing, so it cannot drop or change any object', async () => {
     const { rows } = await db.pool.query(
       `select c.relname from pg_class c where c.relowner = 'app'::regrole
