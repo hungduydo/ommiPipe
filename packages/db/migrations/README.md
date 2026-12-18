@@ -45,5 +45,5 @@ per channel and post id, and `deleted_at` set once and only after a `deletion_co
 checks the value first, with the same rules as `packages/domain/src/policy.ts`.
 
 `0007_channel_periods` (nuoikenh#84) holds `channel_niche_periods` and `channel_status_periods` (design #61 §2),
-kept by triggers on `channels` so the api and Directus record the same history; both are append-only for every
-role except closing the open period. It also makes `channels.timezone` a zone Postgres knows.
+kept by `SECURITY DEFINER` triggers on `channels` so the api and Directus record the same history; `app` only
+reads them, and both are append-only for every role except closing the open period. It also makes `channels.timezone` a zone Postgres knows.

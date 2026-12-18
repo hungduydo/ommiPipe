@@ -80,9 +80,9 @@ describe('migrations', () => {
     );
     expect(functions.rows).toEqual([
       { name: 'channel_periods_append_only', secdef: false },
-      { name: 'channel_periods_follow', secdef: false },
+      { name: 'channel_periods_follow', secdef: true },
       { name: 'channel_periods_no_truncate', secdef: false },
-      { name: 'channel_periods_open', secdef: false },
+      { name: 'channel_periods_open', secdef: true },
       { name: 'channels_timezone_known', secdef: false },
       { name: 'draft_revisions_same_platform_collision', secdef: false },
       { name: 'eligibility', secdef: false },
