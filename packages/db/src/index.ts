@@ -1,3 +1,14 @@
+export {
+  createNiche,
+  DuplicateNicheError,
+  getChannel,
+  listNichePeriods,
+  UnknownNicheError,
+  updateChannelSettings,
+  type ChannelSettings,
+  type Niche,
+  type NichePeriod,
+} from './channels.js';
 export { createDb, type Db } from './client.js';
 export { checkDatabase, type DbHealth, type Queryable } from './health.js';
 export { urlSha256 } from './library.js';

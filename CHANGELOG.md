@@ -8,6 +8,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0004_channel_periods` with `channel_niche_periods` and `channel_status_periods`
+  (design #61 §2). Triggers on `channels` open the first niche and status period when a channel is inserted, and a
+  niche or status change closes the open row and opens the next in the same statement, so the api and Directus
+  keep the same history. Niche days are in the channel's timezone. The triggers are `SECURITY DEFINER`, with `pg_temp` last in
+  `search_path` and the tables schema-qualified, so a caller's temp table can't catch their rows, and are the
+  only writers: `app` only reads the periods. Both tables are append-only for every role: closing the open
+  period once is the only update, anything else and any delete get `42501`. An unknown timezone
+  is now refused (`22023`). `src/channels.ts` has `createNiche`, `getChannel`, `updateChannelSettings` and
+  `listNichePeriods`. (nuoikenh#84)
+- `packages/domain`: `channelSettingsPatchSchema`, `nicheCreateSchema` and `SUPPORTED_LANGUAGES` (`['en']`).
+  (nuoikenh#84)
+- `apps/api`: `POST /niches` (201; 409 for a name that differs only in case; 422 for an empty one) and
+  `PATCH /channels/:id` (niche, language, timezone, posting plan; 422 with the issues and nothing written for an
+  invalid body or an unknown niche, 404 for an unknown channel). Integration tests on Testcontainers.
+  (nuoikenh#84)
+- `ops/directus/setup-collections.mjs` and the one-shot `directus-setup` service: the owner's Directus views of
+  niches and channels (niche as a dropdown, English only, read-only platform, account, status and review mode).
+  Directus now starts after `migrate`. (nuoikenh#84)
 - `packages/db`: migration `0003_channels_drafts` with `niches`, `channels`, `platform_warnings`,
   `channel_mode_changes`, `core_contents`, `core_content_versions`, `channel_drafts`, `draft_revisions` and
   `review_decisions` (data-model §10.1). Checks cover the language tag, the channel status, the posting plan (0–3

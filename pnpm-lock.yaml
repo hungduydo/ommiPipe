@@ -38,6 +38,9 @@ importers:
       '@nuoikenh/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@nuoikenh/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@nuoikenh/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -50,6 +53,10 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
 
   apps/worker:
     dependencies:
