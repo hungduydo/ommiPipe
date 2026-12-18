@@ -29,6 +29,13 @@
       "when": 1797584657696,
       "tag": "0003_channels_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797601460353,
+      "tag": "0004_voice_profiles",
+      "breakpoints": true
     }
   ]
 }

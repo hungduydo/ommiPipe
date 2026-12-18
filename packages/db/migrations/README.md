@@ -33,3 +33,10 @@ Tech Lead agrees otherwise (`test/integration/privileges.test.ts`).
 drafts, revisions and review decisions (data-model §10.1), the foreign keys from `audit_log` and `cost_ledger`
 to `channels`, the trigger that keeps niches from being deleted (D29), and the same-platform collision trigger
 on `draft_revisions` (§10.2).
+`0004_voice_profiles` (nuoikenh#92, design #19 §2) holds `voice_profiles` (at most one approved and one draft
+version per channel, by partial unique indexes; only a draft's content changes, and the status moves only
+draft → approved → superseded, by a trigger) and the append-only `voice_profile_decisions`. Approval goes only
+through `approve_voice_profile()` (SECURITY DEFINER; `app` has no UPDATE on status or the approval columns).
+It also adds the composite foreign key from `draft_revisions.voice_profile_id` to a profile of the same channel,
+and the policy key `ai_ism.en` (value schema `ai_ism_list`), seeded with the BA's 40 entries through
+`set_policy`.
