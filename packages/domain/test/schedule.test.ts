@@ -12,7 +12,7 @@ describe('planSlots (nuoikenh#85)', () => {
     expect(new Set(slots.map((s) => s.local_day))).toEqual(new Set(Array.from({ length: 7 }, (_, i) => addDays('2027-01-04', i))));
   });
 
-  it.each(PLATFORMS)('on %s, every start day and every plan gives posts × 7 and exactly shorts_per_week Shorts', (platform) => {
+  it.each(['facebook', 'threads'] as const)('on %s, every start day and every plan gives posts × 7 and exactly shorts_per_week Shorts', (platform) => {
     for (let start = 0; start < 7; start += 1) {
       const today = addDays('2027-01-04', start);
       for (let posts = 0; posts <= 3; posts += 1) {
@@ -24,6 +24,25 @@ describe('planSlots (nuoikenh#85)', () => {
         }
       }
     }
+  });
+
+  it('a YouTube channel gets Shorts slots only, whatever posts_per_day says (PO and TL on #85; D31, D34)', () => {
+    expect(planSlots({ posts_per_day: 3, shorts_per_week: 3 }, 'youtube', '2027-01-04').map((s) => `${s.kind} ${s.local_day} ${s.local_time}`)).toEqual([
+      'short 2027-01-04 17:00',
+      'short 2027-01-06 17:00',
+      'short 2027-01-08 17:00',
+    ]);
+    for (let start = 0; start < 7; start += 1) {
+      const today = addDays('2027-01-04', start);
+      for (let posts = 0; posts <= 3; posts += 1) {
+        for (let shorts = 0; shorts <= 7; shorts += 1) {
+          const slots = planSlots({ posts_per_day: posts, shorts_per_week: shorts }, 'youtube', today);
+          expect([count(slots, 'post'), count(slots, 'short')], `${today} ${posts}/${shorts}`).toEqual([0, shorts]);
+        }
+      }
+    }
+    // Out of range is still refused, even though no post slot would be made.
+    expect(() => planSlots({ posts_per_day: 4, shorts_per_week: 3 }, 'youtube', '2027-01-04')).toThrow(/out of range/);
   });
 
   it('is deterministic, and the plan for tomorrow overlaps today’s in 6 days with the same slots', () => {

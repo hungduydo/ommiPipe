@@ -57,4 +57,7 @@ envelope but reads only its non-secret columns.
 anything else in `public` (`src/directus.ts`).
 `0010_schedule` (nuoikenh#85) holds `schedule_slots` and `schedule_runs` (design #61 §5): the slots
 `schedule.plan` creates for the next 7 local days, and one run row per channel and local day. `app` selects and
-inserts only.
+inserts only. Every draft sits in a slot (`channel_drafts_slot_fk`). A change of a channel's plan or status fires
+the `SECURITY DEFINER` trigger `channels_prune_slots`: `prune_empty_slots()` removes the future slots that hold no
+draft and queues the channel in `schedule_replans`, which the next sweep refills and clears (`app` may delete there
+only).

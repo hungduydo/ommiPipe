@@ -64,6 +64,31 @@ describe('schedule.plan (nuoikenh#85)', () => {
       )
     ).rows;
   const count = (rows: Array<{ kind: string }>, kind: string) => rows.filter((r) => r.kind === kind).length;
+  /** A draft in the channel's slot at `slotAt` (every draft sits in a slot, channel_drafts_slot_fk). */
+  const holdWithDraft = async (channelId: string, slotAt: string) => {
+    const niche = (await db.pool.query<{ id: string }>(`insert into niches (name) values ($1) returning id`, [`niche ${randomUUID()}`])).rows[0]!.id;
+    const core = (await db.pool.query<{ id: string }>(`insert into core_contents (niche_id, language, topic_id) values ($1, 'en', $2) returning id`, [niche, randomUUID()]))
+      .rows[0]!.id;
+    const ccv = (
+      await db.pool.query<{ id: string }>(
+        `insert into core_content_versions (core_content_id, version, brief, policy_version) values ($1, 1, '{"claims": []}', 'p1') returning id`,
+        [core],
+      )
+    ).rows[0]!.id;
+    await db.pool.query(`insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status) values ($1, $2, 'post', $3, 'drafting')`, [
+      channelId,
+      ccv,
+      slotAt,
+    ]);
+  };
+  /** As the api's PATCH /channels/:id does it: an update on the app_rw login. */
+  const change = (channelId: string, set: { status?: string; plan?: object }) =>
+    rw.query(`update channels set status = coalesce($2, status), posting_plan = coalesce($3::jsonb, posting_plan) where id = $1`, [
+      channelId,
+      set.status ?? null,
+      set.plan ? JSON.stringify(set.plan) : null,
+    ]);
+  const queued = async (channelId: string) => (await db.pool.query(`select 1 from schedule_replans where channel_id = $1`, [channelId])).rowCount;
 
   it('AC1: the default plan gives 7 post slots and 3 Short slots in the next 7 local days, inside the posting windows', async () => {
     const london = await channel({ timezone: 'Europe/London' });
@@ -124,12 +149,73 @@ describe('schedule.plan (nuoikenh#85)', () => {
     expect((await slots(noPosts)).map((s) => s.kind)).toEqual(['short', 'short']);
   });
 
-  it('AC3: a channel paused after its run keeps what was planned, and gets nothing new on the next day', async () => {
+  it('AC3 (PO on #85): a pause removes the empty future slots at once, no sweep adds any while paused, and a resume refills within one sweep', async () => {
     const id = await channel();
-    await plan('2027-03-08T00:05:00Z');
-    await db.pool.query(`update channels set status = 'paused' where id = $1`, [id]);
-    expect(await plan('2027-03-09T00:05:00Z')).toMatchObject({ planned: 0 });
+    await plan('2027-03-08T00:05:00Z'); // Monday, 00:05 in London
     expect(await slots(id)).toHaveLength(10);
+
+    await change(id, { status: 'paused' });
+    expect(await slots(id)).toEqual([]);
+    expect(await plan('2027-03-08T00:10:00Z')).toMatchObject({ planned: 0, replanned: 0, replanSlotsCreated: 0 });
+    expect(await queued(id)).toBe(0); // the request of a paused channel is dropped
+    expect(await plan('2027-03-09T00:05:00Z')).toMatchObject({ planned: 0, replanSlotsCreated: 0 });
+    expect(await slots(id)).toEqual([]);
+
+    await change(id, { status: 'active' });
+    // The 9th's daily run plans the 9th to the 15th; the request then finds nothing missing, and is cleared.
+    expect(await plan('2027-03-09T00:10:00Z')).toMatchObject({ planned: 1, slotsCreated: 10, replanned: 1, replanSlotsCreated: 0 });
+    expect(await slots(id)).toHaveLength(10);
+    expect(await queued(id)).toBe(0);
+  });
+
+  it('a resume later the same day refills from now to the end of the 7-day window, from the current plan', async () => {
+    const id = await channel();
+    await plan('2027-03-15T00:05:00Z'); // Monday
+    await change(id, { status: 'paused' });
+    await change(id, { status: 'active', plan: { posts_per_day: 2, shorts_per_week: 1 } });
+    // 10:00 on Monday: today's 12:00 and 18:00 are still ahead, so 7 × 2 posts and Wednesday's Short.
+    expect(await plan('2027-03-15T10:00:00Z')).toMatchObject({ planned: 0, replanned: 1, replanSlotsCreated: 15 });
+    const after = await slots(id);
+    expect([count(after, 'post'), count(after, 'short')]).toEqual([14, 1]);
+    expect(after.filter((s) => s.kind === 'short').map((s) => s.slot_at)).toEqual(['2027-03-17T17:00Z']);
+  });
+
+  it('a plan lowered from 3 to 1 posts removes the empty 09:00 and 18:00 future slots at once, keeps one that holds a draft, and the sweep refills 12:00', async () => {
+    const id = await channel({ plan: { posts_per_day: 3, shorts_per_week: 0 } });
+    await plan('2027-08-02T00:05:00Z'); // Monday, 01:05 BST
+    expect(await slots(id)).toHaveLength(21);
+    await holdWithDraft(id, '2027-08-03T17:00:00Z'); // 18:00 BST on Tuesday
+
+    await change(id, { plan: { posts_per_day: 1, shorts_per_week: 0 } });
+    expect(await slots(id)).toEqual([{ kind: 'post', slot_at: '2027-08-03T17:00Z', local_day: '2027-08-03' }]);
+
+    expect(await plan('2027-08-02T00:10:00Z')).toMatchObject({ planned: 0, replanned: 1, replanSlotsCreated: 7 });
+    const after = (await slots(id)).map((s) => s.slot_at);
+    const noons = Array.from({ length: 7 }, (_, i) => `2027-08-${String(2 + i).padStart(2, '0')}T11:00Z`); // 12:00 BST
+    expect(after).toEqual([...noons, '2027-08-03T17:00Z'].sort());
+    expect(after.filter((t) => t.endsWith('T08:00Z'))).toEqual([]); // no 09:00 BST left
+  });
+
+  it('a raised plan adds its slots on the next sweep', async () => {
+    const id = await channel({ plan: { posts_per_day: 1, shorts_per_week: 0 } });
+    await plan('2027-09-06T00:05:00Z');
+    expect(await slots(id)).toHaveLength(7);
+    await change(id, { plan: { posts_per_day: 3, shorts_per_week: 2 } });
+    expect(await plan('2027-09-06T00:10:00Z')).toMatchObject({ replanned: 1, replanSlotsCreated: 7 * 3 + 2 });
+    const after = await slots(id);
+    expect([count(after, 'post'), count(after, 'short')]).toEqual([21, 2]);
+    // The next day's run adds only the new 7th day.
+    expect(await plan('2027-09-07T00:05:00Z')).toMatchObject({ planned: 1, slotsCreated: 3 });
+  });
+
+  it('a YouTube channel at 3 posts a day gets no post slots, only its Shorts (PO and TL on #85)', async () => {
+    const yt = await channel({ platform: 'youtube', plan: { posts_per_day: 3, shorts_per_week: 3 } });
+    expect(await plan('2027-01-11T00:05:00Z')).toMatchObject({ planned: 1, slotsCreated: 3 });
+    expect((await slots(yt)).map((s) => `${s.kind} ${s.slot_at}`)).toEqual(['short 2027-01-11T17:00Z', 'short 2027-01-13T17:00Z', 'short 2027-01-15T17:00Z']);
+    // The same through a re-plan.
+    await change(yt, { plan: { posts_per_day: 2, shorts_per_week: 3 } });
+    expect(await plan('2027-01-11T00:10:00Z')).toMatchObject({ replanned: 1, replanSlotsCreated: 3 });
+    expect(count(await slots(yt), 'post')).toBe(0);
   });
 
   it('AC4: nothing before 00:05 local, and slots never in the past', async () => {

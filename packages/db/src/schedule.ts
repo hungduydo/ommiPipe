@@ -50,19 +50,33 @@ export interface LocalSlot {
 }
 
 /**
+ * The channel as the slots were planned from: locked `FOR SHARE` and still active with the same plan and
+ * zone. A change of plan or status takes the row lock and fires `prune_empty_slots()`, so either the
+ * change waits for this statement and then prunes what it wrote, or this statement waits for the change
+ * and then finds the plan different and writes nothing. Stale slots never outlive a change (#85).
+ */
+const LOCKED_AS_PLANNED = `as_planned as (
+       select c.id from channels c
+        where c.id = $1 and c.status = 'active' and c.timezone = $2 and c.posting_plan = $6::jsonb
+        for share
+     )`;
+
+/**
  * Plans one channel's local day: inserts the run row and the slots still in the future, both
  * `ON CONFLICT DO NOTHING`, in one statement. `ran` is false when another worker or an earlier try
  * already wrote the run row; the unique slot key then makes every slot a no-op. Postgres turns each
- * local time into `slot_at` in the channel's zone, DST included.
+ * local time into `slot_at` in the channel's zone, DST included. If the channel's plan, zone or status
+ * changed since it was listed, nothing is written and the next sweep plans it from the new values.
  */
 export async function planChannelDay(
   db: SqlClient,
-  input: { channelId: string; timezone: string; localDay: string; slots: LocalSlot[]; now: Date },
+  input: { channelId: string; timezone: string; postingPlan: unknown; localDay: string; slots: LocalSlot[]; now: Date },
 ): Promise<{ ran: boolean; created: number }> {
   const { rows } = await db.query<{ ran: boolean; created: number }>(
-    `with run as (
+    `with ${LOCKED_AS_PLANNED},
+     run as (
        insert into schedule_runs (channel_id, local_day, outcome, ran_at)
-       values ($1, $3::date, 'planned', $4)
+       select $1, $3::date, 'planned', $4 where exists (select 1 from as_planned)
        on conflict (channel_id, local_day) do nothing
        returning channel_id
      ),
@@ -73,14 +87,75 @@ export async function planChannelDay(
      inserted as (
        insert into schedule_slots (channel_id, kind, slot_at, local_day)
        select $1, w.kind, w.slot_at, w.local_day from wanted w
-        where w.slot_at > $4
+        where w.slot_at > $4 and exists (select 1 from as_planned)
        on conflict (channel_id, kind, slot_at) do nothing
        returning 1
      )
      select exists (select 1 from run) as ran, (select count(*)::int from inserted) as created`,
-    [input.channelId, input.timezone, input.localDay, input.now, JSON.stringify(input.slots)],
+    [input.channelId, input.timezone, input.localDay, input.now, JSON.stringify(input.slots), JSON.stringify(input.postingPlan)],
   );
   return rows[0]!;
+}
+
+/** A channel queued by `prune_empty_slots()` after its plan or status changed (design #61 §5). */
+export interface ChannelToReplan extends ChannelToPlan {
+  status: 'setup' | 'active' | 'paused' | 'closed';
+  /** As text, to the microsecond, so the sweep removes exactly the request it served. */
+  queued_at: string;
+}
+
+/** Every queued channel, whatever its status: the sweep refills active ones and drops the rest. */
+export async function listChannelsToReplan(db: SqlClient, now: Date): Promise<ChannelToReplan[]> {
+  const { rows } = await db.query<ChannelToReplan>(
+    `select c.id, c.status, c.platform, c.timezone, c.posting_plan, z.known as timezone_known,
+            to_char(l.local_now, 'YYYY-MM-DD') as local_day, r.queued_at::text as queued_at
+       from schedule_replans r
+       join channels c on c.id = r.channel_id
+       cross join lateral (select exists (select 1 from pg_timezone_names where name = c.timezone) as known) z
+       cross join lateral (
+         select case when z.known then $1::timestamptz at time zone c.timezone else $1::timestamptz at time zone 'UTC' end as local_now
+       ) l
+      order by r.queued_at`,
+    [now],
+  );
+  return rows;
+}
+
+/**
+ * Refills a queued active channel from now to the end of its 7-day window, from its current plan, and
+ * removes the request, in one statement. No run row: `schedule_runs` stays one daily run per local day.
+ * The request is removed only if no newer change queued it again; slots are written only if the channel
+ * is still active with the plan they were made from (see `LOCKED_AS_PLANNED`).
+ */
+export async function replanChannel(
+  db: SqlClient,
+  input: { channelId: string; timezone: string; postingPlan: unknown; queuedAt: string; slots: LocalSlot[]; now: Date },
+): Promise<{ created: number; cleared: boolean }> {
+  const { rows } = await db.query<{ created: number; cleared: boolean }>(
+    `with ${LOCKED_AS_PLANNED},
+     cleared as (
+       delete from schedule_replans where channel_id = $1 and queued_at = $3::timestamptz returning 1
+     ),
+     wanted as (
+       select s.kind, s.local_day, (s.local_day + s.local_time) at time zone $2 as slot_at
+         from jsonb_to_recordset($5::jsonb) as s(kind draft_kind, local_day date, local_time time)
+     ),
+     inserted as (
+       insert into schedule_slots (channel_id, kind, slot_at, local_day)
+       select $1, w.kind, w.slot_at, w.local_day from wanted w
+        where w.slot_at > $4 and exists (select 1 from as_planned)
+       on conflict (channel_id, kind, slot_at) do nothing
+       returning 1
+     )
+     select (select count(*)::int from inserted) as created, exists (select 1 from cleared) as cleared`,
+    [input.channelId, input.timezone, input.queuedAt, input.now, JSON.stringify(input.slots), JSON.stringify(input.postingPlan)],
+  );
+  return rows[0]!;
+}
+
+/** Removes a request without planning: the channel is not active, or cannot be planned (its daily run logs why). */
+export async function dropReplan(db: SqlClient, input: { channelId: string; queuedAt: string }): Promise<void> {
+  await db.query(`delete from schedule_replans where channel_id = $1 and queued_at = $2::timestamptz`, [input.channelId, input.queuedAt]);
 }
 
 /** Records that a channel could not be planned for its local day, so the day is not retried every sweep. */

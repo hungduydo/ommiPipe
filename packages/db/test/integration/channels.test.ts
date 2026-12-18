@@ -45,8 +45,15 @@ describe('channels, core content and drafts (nuoikenh#74)', () => {
     return insert('core_content_versions', { core_content_id: core.id, version: 1, brief: { claims: [] }, policy_version: 'p1' });
   };
   let slot = Date.UTC(2027, 0, 1);
-  const draft = (channelId: string, ccvId: string, over: Record<string, unknown> = {}) =>
-    insert('channel_drafts', { channel_id: channelId, core_content_version_id: ccvId, kind: 'post', slot_at: new Date((slot += 3_600_000)), status: 'drafting', ...over });
+  // Every draft sits in a schedule slot (channel_drafts_slot_fk, TL on nuoikenh#85), so the helper makes the slot first.
+  const draft = async (channelId: string, ccvId: string, over: Record<string, unknown> = {}) => {
+    const row = { channel_id: channelId, core_content_version_id: ccvId, kind: 'post', slot_at: new Date((slot += 3_600_000)), status: 'drafting', ...over };
+    await db.pool.query(
+      `insert into schedule_slots (channel_id, kind, slot_at, local_day) values ($1, $2, $3, ($3::timestamptz at time zone 'UTC')::date) on conflict do nothing`,
+      [row.channel_id, row.kind, row.slot_at],
+    );
+    return insert('channel_drafts', row);
+  };
   const revision = (d: Record<string, unknown> & { id: string }, body: string, over: Record<string, unknown> = {}, client?: pg.PoolClient | pg.Client) =>
     insert('draft_revisions', { channel_id: d.channel_id, draft_id: d.id, revision: 1, body: { text: body }, body_sha256: sha(body), created_by: 'system', ...over }, client);
 
@@ -252,6 +259,26 @@ describe('channels, core content and drafts (nuoikenh#74)', () => {
       await draft(c.id, ccv.id, { slot_at: slotAt });
       await expect(draft(c.id, ccv.id, { slot_at: slotAt })).rejects.toMatchObject({ code: UNIQUE, constraint: 'channel_drafts_channel_kind_slot_unique' });
       await expect(draft(c.id, ccv.id, { slot_at: slotAt, kind: 'short' })).resolves.toBeDefined();
+    });
+
+    it('sit in a real slot: a draft for a slot that does not exist → 23503, and a slot holding a draft cannot be removed (nuoikenh#85)', async () => {
+      const [c, other, ccv] = [await channel(), await channel(), await coreVersion()];
+      const slotAt = new Date(Date.UTC(2027, 5, 2, 12));
+      const row = { channel_id: c.id, core_content_version_id: ccv.id, kind: 'post', slot_at: slotAt, status: 'drafting' };
+      await expect(insert('channel_drafts', row)).rejects.toMatchObject({ code: FOREIGN_KEY, constraint: 'channel_drafts_slot_fk' });
+      // The same time as a Short slot, or another channel's slot, is not this draft's slot.
+      await db.pool.query(`insert into schedule_slots (channel_id, kind, slot_at, local_day) values ($1, 'short', $2, '2027-06-02'), ($3, 'post', $2, '2027-06-02')`, [
+        c.id,
+        slotAt,
+        other.id,
+      ]);
+      await expect(insert('channel_drafts', row)).rejects.toMatchObject({ code: FOREIGN_KEY, constraint: 'channel_drafts_slot_fk' });
+      const d = await draft(c.id, ccv.id, { slot_at: slotAt });
+      await expect(db.pool.query(`delete from schedule_slots where channel_id = $1 and kind = 'post' and slot_at = $2`, [c.id, slotAt])).rejects.toMatchObject({
+        code: FOREIGN_KEY,
+        constraint: 'channel_drafts_slot_fk',
+      });
+      expect(d.slot_at).toEqual(slotAt);
     });
 
     it("reject a revision of channel B that points at channel A's draft", async () => {
