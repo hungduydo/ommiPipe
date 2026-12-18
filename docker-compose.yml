@@ -77,6 +77,9 @@ services:
       <<: *app-env
       PORT: 3000
       PGAPPNAME: api
+      # Every call but /healthz and the OAuth callback needs it (nuoikenh#87, ADR-021). Only api and
+      # directus get it, never the worker. A local-only test value; production takes it from SOPS.
+      API_SERVICE_TOKEN: ${API_SERVICE_TOKEN:-local-only-api-service-token-not-for-production}
       # The OAuth callback base registered in the Meta app; localhost only until #87.
       OAUTH_REDIRECT_BASE: ${OAUTH_REDIRECT_BASE:-http://localhost:${API_HOST_PORT:-3300}}
     ports:
@@ -126,10 +129,14 @@ services:
       ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL:-admin@example.com}
       ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD:-local-admin-change-me}
       TELEMETRY: 'false'
+      # The nuoikenh-api endpoint extension calls the api with this token and the owner's user id (#87).
+      NUOIKENH_API_URL: http://api:3000
+      API_SERVICE_TOKEN: ${API_SERVICE_TOKEN:-local-only-api-service-token-not-for-production}
     ports:
       - 127.0.0.1:${DIRECTUS_HOST_PORT:-8055}:8055
     volumes:
       - directus-uploads:/directus/uploads
+      - ./ops/directus/extensions/nuoikenh-api:/directus/extensions/nuoikenh-api:ro
     healthcheck:
       test: [CMD-SHELL, 'wget -qO- http://127.0.0.1:8055/server/health || exit 1']
       interval: 10s

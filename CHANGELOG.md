@@ -8,6 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `apps/api`: authentication, default deny (ADR-021). A root `onRequest` hook requires `Authorization: Bearer
+  <API_SERVICE_TOKEN>` on every route except `GET /healthz` and `GET /oauth/:platform/callback`, before routing, so
+  an unknown path is a 401 too. Only then is `X-Actor` read: it must be a uuid, and it is the actor of every audit
+  row the request writes (400 `actor_required` or `invalid_actor` otherwise). The token must be at least 32 bytes;
+  the api refuses to start without it, in every mode. Refused calls are logged with method, route, source and
+  reason, never a header value. A test walks the route table, so a new route is protected by default. The OAuth
+  state carries the actor who started the flow; the callback audits `channel.connect` as them. (nuoikenh#87)
+- `packages/db`: `createNiche` and `updateChannelSettings` take the actor and write their `audit_log` row in the
+  same statement as the change; `recordChannelConnected`. (nuoikenh#87)
+- `ops/directus/extensions/nuoikenh-api`: the Directus endpoint extension `/nuoikenh/api/*`. A signed-in admin's
+  call goes to the api with the service token and their Directus user id as `X-Actor`; nothing the browser sends
+  as an actor is forwarded, anyone else gets 403 and the api is not called. Mounted in Compose. (nuoikenh#87)
 - `packages/db`: migration `0008_channel_tokens` (design #61 §2, TL ruling on #86). `channel_tokens` holds each
   channel's platform token as an AES-256-GCM envelope made in Node: a fresh data key per token, wrapped with
   `TOKEN_KEK`, with `channel_id|platform` as additional data on both layers, so an envelope copied onto another

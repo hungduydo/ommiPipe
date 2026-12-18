@@ -184,3 +184,17 @@ from `CONNECTOR_DB_PASSWORD` the same way, and refuses to run without it. Platfo
   under the old key stop opening. Until the `tokens.rewrap` job exists (design #61 §2), a new key means connecting each
   channel again.
 - **Check:** the `pg_stat_activity` query above shows `connector_rw` for `worker` once a token job has run.
+
+**The api service token (nuoikenh#87, ADR-021).** Every api call except `/healthz` and the OAuth callback needs
+`Authorization: Bearer $API_SERVICE_TOKEN`; only `api` and `directus` have the token, and the owner reaches the api
+through Directus (`/nuoikenh/api/...`), which adds it with their user id as `X-Actor`.
+
+- **Notice:** `api` exits at start with `API_SERVICE_TOKEN: …` (missing, shorter than 32 bytes, or with spaces);
+  Directus calls to `/nuoikenh/api/...` answer 503 `api_not_configured` (no token in Directus) or the api logs
+  `api call refused` with `reason: bad_token` (the two containers disagree). Repeated `api call refused` lines from
+  unknown addresses mean someone is probing.
+- **Do (rotate):** set a new value (`openssl rand -base64 48`; SOPS in production, `.env` locally), then
+  `docker compose up -d --wait api directus`. The old token stops working at once; a few seconds of 401s while the
+  two restart is expected.
+- **Check:** `curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3300/niches` answers 401, and a change
+  made in Directus shows the owner's user id as `actor` in `audit_log`.
