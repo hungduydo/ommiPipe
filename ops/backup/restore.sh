@@ -3,7 +3,8 @@
 # same owner role as the source (POSTGRES_USER), a superuser. To restore again, drop and recreate the
 # database first; the roles stay (they are cluster-wide) and roles.sql leaves them as they are.
 #   restore.sh [latest | <object key>] [--allow-stale]
-# Exit codes: 1 error, 2 backup too old, 3 pre-check failed (target untouched).
+# Exit codes: 1 error, 2 backup too old, 3 pre-check failed (target untouched), including a backup whose
+# table of contents can't be read (wrong age key, truncated or corrupt object).
 # Needs BACKUP_AGE_IDENTITY_FILE (the age private key). Fails when the backup is older than
 # BACKUP_MAX_AGE_HOURS (default 24, the RPO in D21) unless --allow-stale is given.
 source "$(dirname "$0")/common.sh"
@@ -41,7 +42,15 @@ fetch() { s3 s3 cp --only-show-errors "s3://$BACKUP_BUCKET/$key" - | age -d -i "
 #    runs the restore and gives objects back to app_rw. A backup with no grants (ACL entries) was taken
 #    with --no-privileges before nuoikenh#79; pg_dump keeps owners in a custom-format dump anyway, so the
 #    missing grants are what identify it.
-toc="$(fetch | pg_restore --list)"
+#    pg_restore --list reads only the table of contents and exits. `cat` drains the rest of the stream, or
+#    the download and age would write into a closed pipe and die with SIGPIPE once the dump outgrows the
+#    pipe buffer (exit 141; nuoikenh#90). pg_restore's own result is kept, and pipefail still fails the
+#    pipeline when s3, age or pg_restore fail, so a wrong key, a truncated object or a signal never passes.
+list_toc() { pg_restore --list; local rc=$?; cat >/dev/null; return "$rc"; }
+if ! toc="$(fetch | list_toc)"; then
+  log error "could not read the backup's table of contents (wrong age key, truncated or corrupt object); nothing was changed"
+  exit 3
+fi
 if ! grep -qE '^[0-9]+; [0-9]+ [0-9]+ ACL ' <<<"$toc"; then
   log error "backup $key has no grants: it was taken before nuoikenh#79 and is not restorable (runbook §6). Nothing was changed."
   exit 3

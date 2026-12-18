@@ -138,8 +138,10 @@ grants and are not restorable; `restore.sh` refuses them.
    It refuses a backup older than 24 h (exit 2). Add `--allow-stale` after `latest` only when that is the best
    backup there is, and write the data-loss window in the drill record. Exit 3 means the pre-check failed and the
    target is untouched: an owner name that differs from the backup's (drop the target, start it again with the right
-   `POSTGRES_USER`, and repeat), a login that is not a superuser, a database that is not empty, or a backup from
-   before nuoikenh#79.
+   `POSTGRES_USER`, and repeat), a login that is not a superuser, a database that is not empty, a backup from
+   before nuoikenh#79, or a backup whose table of contents can't be read: a wrong age key, or a truncated or corrupt
+   object (`could not read the backup's table of contents`; check the key file, then try the previous backup by its
+   object key instead of `latest`). A dump of any size passes the pre-check (nuoikenh#90).
 5. Start the stack (`docker compose up -d --wait`). `migrate` sees every migration as applied and sets the `app_rw`
    password from `APP_DB_PASSWORD`; then `api` and `worker` log in as `app_rw`. Check `/healthz` and spot-check the
    newest rows.

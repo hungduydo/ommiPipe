@@ -76,6 +76,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Every GitHub Action pinned to a full commit SHA, with `.github/dependabot.yml` updating them weekly. (nuoikenh#72)
 - Runbook §0 "First push: owner settings": the owner's GitHub checklist for the public repository (D40). (nuoikenh#72)
 
+### Fixed
+
+- `ops/backup/restore.sh`: the pre-check failed with SIGPIPE (exit 141) on any backup larger than the pipe buffer,
+  so a real-size backup could not be restored. `pg_restore --list` stops after the table of contents; the rest of
+  the stream is now drained, still without touching the disk. A table of contents that can't be read (wrong age
+  key, truncated or corrupt object) now stops the pre-check with exit 3, the target untouched. The round trip
+  gains a ≥ 10 MiB case (exit 141 before the fix), a wrong-key case and a truncated-object case, and counts the
+  migrations instead of expecting two. (nuoikenh#90)
+
 ### Changed
 
 - Runbook §0: the GitHub settings are optional, deferred by the owner (D48). If the owner sets up the ruleset, it
