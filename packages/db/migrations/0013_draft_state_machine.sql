@@ -26,12 +26,18 @@ INSERT INTO draft_transitions (from_status, to_status) VALUES
 --> statement-breakpoint
 GRANT SELECT ON draft_transitions TO app;
 --> statement-breakpoint
--- Guards every update of a draft's status or current revision, for every role:
+-- Guards every new draft and every update of a draft's status or current revision, for every role:
+-- - a new draft starts in `drafting` with no approved revision (design §1, [*] → drafting) and writes one
+--   audit_log row from null (TL, review of #94);
 -- - a status change must be a pair in draft_transitions, and writes one audit_log row
 --   (`draft.transition`). The actor is the transaction's `nuoikenh.actor_kind` / `nuoikenh.actor`
 --   settings (set_config(..., true), set by the app and by set_review_mode), else `system` and the login;
 -- - current_revision may only increase, and only to the draft's highest revision (TL, review of #74), so
---   a draft cannot point back at an older body the collision check never compared.
+--   a draft cannot point back at an older body the collision check never compared;
+-- - the pairs that decide whether a human reviews carry their condition (TL, review of #94; D28,
+--   ADR-017), so `app` cannot skip review: drafting → scheduled only on an auto_publish channel,
+--   drafting → awaiting_review only on a review_first channel, and awaiting_review → scheduled only with
+--   approved_revision = current_revision. Else check_violation `channel_drafts_transition_condition`.
 -- SECURITY DEFINER, because it reads draft_transitions and draft_revisions and writes audit_log whatever
 -- the caller may do. search_path pins pg_catalog first and pg_temp last, and every table is
 -- schema-qualified, so a temp table on the caller's session cannot stand in for ours (#84).
@@ -42,7 +48,23 @@ SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
   v_latest integer;
+  v_mode public.review_mode;
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status IS DISTINCT FROM 'drafting' OR NEW.approved_revision IS NOT NULL THEN
+      RAISE EXCEPTION 'channel_drafts: a new draft starts in drafting with no approved revision (got %, approved %)',
+        NEW.status, coalesce(NEW.approved_revision::text, 'none')
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'channel_drafts_starts_drafting';
+    END IF;
+    INSERT INTO public.audit_log (actor_kind, actor, action, subject_type, subject_id, channel_id, details)
+    VALUES (
+      coalesce(nullif(current_setting('nuoikenh.actor_kind', true), ''), 'system')::public.actor_kind,
+      coalesce(nullif(current_setting('nuoikenh.actor', true), ''), session_user),
+      'draft.transition', 'channel_draft', NEW.id::text, NEW.channel_id,
+      jsonb_build_object('from', null, 'to', NEW.status, 'revision', NEW.current_revision)
+    );
+    RETURN NEW;
+  END IF;
   IF NEW.current_revision IS DISTINCT FROM OLD.current_revision THEN
     SELECT max(r.revision) INTO v_latest FROM public.draft_revisions r WHERE r.draft_id = NEW.id;
     IF NEW.current_revision < OLD.current_revision OR v_latest IS NULL OR NEW.current_revision <> v_latest THEN
@@ -55,6 +77,18 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.draft_transitions t WHERE t.from_status = OLD.status AND t.to_status = NEW.status) THEN
       RAISE EXCEPTION 'channel_drafts: a draft cannot go from % to %', OLD.status, NEW.status
         USING ERRCODE = 'check_violation', CONSTRAINT = 'channel_drafts_transition_allowed';
+    END IF;
+    IF OLD.status = 'drafting' AND NEW.status IN ('scheduled', 'awaiting_review') THEN
+      SELECT c.review_mode INTO v_mode FROM public.channels c WHERE c.id = NEW.channel_id;
+      IF v_mode IS DISTINCT FROM (CASE NEW.status WHEN 'scheduled' THEN 'auto_publish' ELSE 'review_first' END)::public.review_mode THEN
+        RAISE EXCEPTION 'channel_drafts: drafting → % is not allowed on a % channel', NEW.status, coalesce(v_mode::text, 'unknown')
+          USING ERRCODE = 'check_violation', CONSTRAINT = 'channel_drafts_transition_condition';
+      END IF;
+    ELSIF OLD.status = 'awaiting_review' AND NEW.status = 'scheduled'
+          AND (NEW.approved_revision IS NULL OR NEW.approved_revision <> NEW.current_revision) THEN
+      RAISE EXCEPTION 'channel_drafts: awaiting_review → scheduled needs approved_revision = current_revision (% vs %)',
+        coalesce(NEW.approved_revision::text, 'none'), NEW.current_revision
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'channel_drafts_transition_condition';
     END IF;
     INSERT INTO public.audit_log (actor_kind, actor, action, subject_type, subject_id, channel_id, details)
     VALUES (
@@ -71,6 +105,9 @@ $$;
 REVOKE ALL ON FUNCTION channel_drafts_guard() FROM PUBLIC;
 --> statement-breakpoint
 CREATE TRIGGER channel_drafts_guard BEFORE UPDATE OF status, current_revision ON channel_drafts
+FOR EACH ROW EXECUTE FUNCTION channel_drafts_guard();
+--> statement-breakpoint
+CREATE TRIGGER channel_drafts_guard_insert BEFORE INSERT ON channel_drafts
 FOR EACH ROW EXECUTE FUNCTION channel_drafts_guard();
 --> statement-breakpoint
 -- The review-mode switch (design #63 §5, ADR-017): the only way to change channels.review_mode, which

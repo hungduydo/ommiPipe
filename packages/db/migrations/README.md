@@ -80,8 +80,11 @@ and the policy key `ai_ism.en` (value schema `ai_ism_list`), seeded with the BA'
 `set_policy`.
 
 `0013_draft_state_machine` (nuoikenh#94, design #63 §1 and §5) adds `draft_transitions` (the pairs of the state
-diagram, read-only for `app`) and the `channel_drafts_guard` trigger. On every role's update it refuses a
-status pair that is not in the table, writes one `audit_log` row (`draft.transition`) per status change, and
-lets `current_revision` move only forward to the draft's latest revision. It also adds `set_review_mode()`,
+diagram, read-only for `app`) and the `channel_drafts_guard` triggers. For every role, a new draft starts in
+`drafting` with no approved revision. An update may only use a status pair from the table, and the pairs
+that decide review carry their condition: `drafting → scheduled` only on `auto_publish`,
+`drafting → awaiting_review` only on `review_first`, and `awaiting_review → scheduled` only with
+`approved_revision = current_revision`. Each insert and status change writes one `audit_log` row
+(`draft.transition`), and `current_revision` moves only forward to the draft's latest revision. It also adds `set_review_mode()`,
 the only way to change `channels.review_mode`. Both functions are SECURITY DEFINER with `search_path`
 pinned (`pg_catalog` first, `pg_temp` last) and schema-qualified tables.
