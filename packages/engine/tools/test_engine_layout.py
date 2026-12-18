@@ -12,7 +12,8 @@ import unittest
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'canvas')
 PURE = ('core', 'scene', 'rig')
 FORBIDDEN_IMPORT = re.compile(r"""from\s+['"](react|remotion|@remotion/[^'"]*|[^'"]*CanvasScene|[^'"]*/draw/[^'"]*|[^'"]*/font)['"]""")
-FORBIDDEN_USE = re.compile(r'\b(CanvasRenderingContext2D|CanvasGradient|document|window|HTMLCanvasElement)\b')
+# Canvas types, and DOM access (`window.` / `document.`): a parameter may still be called `window`.
+FORBIDDEN_USE = re.compile(r'\b(CanvasRenderingContext2D|CanvasGradient|HTMLCanvasElement|(?<![\w.])(?:document|window)(?=\.))\b')
 
 
 def sources(base):
@@ -32,7 +33,9 @@ class EngineLayout(unittest.TestCase):
     def test_no_module_level_mutable_state(self):
         found = []
         for path in sources(ROOT):
-            for n, line in enumerate(open(path, encoding='utf-8').read().split('\n'), 1):
+            with open(path, encoding='utf-8') as fh:
+                text = fh.read()
+            for n, line in enumerate(text.split('\n'), 1):
                 if re.match(r'(export\s+)?(let|var)\s', line):
                     found.append(f'{os.path.relpath(path, ROOT)}:{n}: {line.strip()}')
         self.assertEqual(found, [], 'module-level let/var under src/canvas')
@@ -41,7 +44,8 @@ class EngineLayout(unittest.TestCase):
         found = []
         for sub in PURE:
             for path in sources(os.path.join(ROOT, sub)):
-                text = code(open(path, encoding='utf-8').read())
+                with open(path, encoding='utf-8') as fh:
+                    text = code(fh.read())
                 rel = os.path.relpath(path, ROOT)
                 found += [f'{rel}: imports {m.group(1)}' for m in FORBIDDEN_IMPORT.finditer(text)]
                 found += [f'{rel}: uses {m.group(1)}' for m in FORBIDDEN_USE.finditer(text)]
@@ -52,6 +56,8 @@ class EngineLayout(unittest.TestCase):
         self.assertTrue(FORBIDDEN_IMPORT.search("import {staticFile} from 'remotion';"))
         self.assertTrue(FORBIDDEN_IMPORT.search("import {x} from '../CanvasScene';"))
         self.assertTrue(FORBIDDEN_USE.search('const f = (ctx: CanvasRenderingContext2D) => 1;'))
+        self.assertTrue(FORBIDDEN_USE.search('const w = window.innerWidth;'))
+        self.assertFalse(FORBIDDEN_USE.search('const follow = (f: number, window = 30) => f + window;'))
         self.assertFalse(FORBIDDEN_USE.search(code('// draws nothing on a CanvasRenderingContext2D')))
 
 
