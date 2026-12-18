@@ -1,5 +1,5 @@
 {
-  "id": "59cc895f-cec5-418a-bd62-1b5b354ec3a4",
+  "id": "e14a8ee8-5c4c-4981-afe3-6afa93303878",
   "prevId": "c0100dde-44e5-42ba-8712-cec952fd5101",
   "version": "7",
   "dialect": "postgresql",
@@ -369,6 +369,23 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "channel_drafts_slot_fk": {
+          "name": "channel_drafts_slot_fk",
+          "tableFrom": "channel_drafts",
+          "tableTo": "schedule_slots",
+          "columnsFrom": [
+            "channel_id",
+            "kind",
+            "slot_at"
+          ],
+          "columnsTo": [
+            "channel_id",
+            "kind",
+            "slot_at"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -1845,6 +1862,45 @@
           "value": "decision IN ('approve', 'reject', 'edit')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.schedule_replans": {
+      "name": "schedule_replans",
+      "schema": "",
+      "columns": {
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "schedule_replans_channel_id_channels_id_fk": {
+          "name": "schedule_replans_channel_id_channels_id_fk",
+          "tableFrom": "schedule_replans",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.schedule_runs": {

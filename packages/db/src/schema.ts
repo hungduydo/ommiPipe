@@ -467,6 +467,12 @@ export const channelDrafts = pgTable(
   (t) => [
     unique('channel_drafts_channel_id_unique').on(t.channelId, t.id),
     unique('channel_drafts_channel_kind_slot_unique').on(t.channelId, t.kind, t.slotAt),
+    // Every draft sits in a real slot, and a slot that holds a draft cannot be removed (TL on #85, design #61 §5).
+    foreignKey({
+      name: 'channel_drafts_slot_fk',
+      columns: [t.channelId, t.kind, t.slotAt],
+      foreignColumns: [scheduleSlots.channelId, scheduleSlots.kind, scheduleSlots.slotAt],
+    }),
     index('channel_drafts_core_content_version_idx').on(t.coreContentVersionId),
     check('channel_drafts_current_revision_positive', sql`current_revision > 0`),
     check('channel_drafts_approved_revision_range', sql`approved_revision IS NULL OR approved_revision BETWEEN 1 AND current_revision`),
@@ -599,6 +605,19 @@ export const scheduleSlots = pgTable(
     index('schedule_slots_slot_at_idx').on(t.slotAt),
   ],
 );
+
+/**
+ * Channels whose posting plan or status changed (design #61 §5). The `channels` trigger removes the
+ * channel's empty future slots and queues the channel here; the next `schedule.plan` sweep refills it
+ * from the current plan if it is active, then removes the row. `queued_at` moves on every change, so
+ * the sweep removes only the request it served.
+ */
+export const scheduleReplans = pgTable('schedule_replans', {
+  channelId: uuid('channel_id')
+    .primaryKey()
+    .references(() => channels.id),
+  queuedAt: timestamp('queued_at', { withTimezone: true }).notNull(),
+});
 
 /** One `schedule.plan` run per channel and local day: the proof it ran once, and why it failed if it did. */
 export const scheduleRuns = pgTable(

@@ -32,11 +32,15 @@ const DEFAULT_WINDOWS: PostingWindows = {
   shortTime: '17:00',
 };
 
-/** The platforms' posting windows (config). One table for all three until the TL rules otherwise (#85). */
+/**
+ * The platforms' posting windows (PO and TL rulings on #85, design #61 §5): fixed local times, the same
+ * on every platform, except that a YouTube channel gets Shorts slots only, whatever `posts_per_day`
+ * says, because it has no text posts in the MVP (D31, D34).
+ */
 export const POSTING_WINDOWS: Readonly<Record<Platform, PostingWindows>> = {
   facebook: DEFAULT_WINDOWS,
   threads: DEFAULT_WINDOWS,
-  youtube: DEFAULT_WINDOWS,
+  youtube: { ...DEFAULT_WINDOWS, postTimes: { 0: [], 1: [], 2: [], 3: [] } },
 };
 
 /** A slot as wall-clock time: Postgres turns `local_day + local_time` into `slot_at` in the channel's zone. */

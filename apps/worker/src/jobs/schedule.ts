@@ -1,4 +1,13 @@
-import { listChannelsToPlan, planChannelDay, recordPlanFailure, type ChannelToPlan, type PlanFailureReason } from '@nuoikenh/db';
+import {
+  dropReplan,
+  listChannelsToPlan,
+  listChannelsToReplan,
+  planChannelDay,
+  recordPlanFailure,
+  replanChannel,
+  type ChannelToPlan,
+  type PlanFailureReason,
+} from '@nuoikenh/db';
 import { PLAN_RUN_LOCAL_TIME, planSlots, postingPlanSchema } from '@nuoikenh/domain';
 import type { CronJob, JobContext } from './types.js';
 
@@ -15,12 +24,21 @@ import type { CronJob, JobContext } from './types.js';
  * `failed` run row with the reason and a warning; the other channels go on. An unexpected error is
  * logged, the other channels go on, and the run then throws so pg-boss retries it; channels already
  * planned are not listed again.
+ *
+ * Re-planning (TL and PO on #85, design #61 §5): a change of a channel's plan or status removes its
+ * empty future slots at once (the `channels_prune_slots` trigger) and queues it in `schedule_replans`.
+ * Each sweep then refills every queued active channel from now to the end of its 7-day window from
+ * the current plan, and drops the request of a channel that is not active. A YouTube channel gets
+ * Shorts slots only (`planSlots`).
  */
 
 export interface PlanSummary {
   planned: number;
   slotsCreated: number;
   failed: Array<{ channelId: string; reason: PlanFailureReason }>;
+  /** Queued channels refilled, and the slots that added. */
+  replanned: number;
+  replanSlotsCreated: number;
   errors: number;
 }
 
@@ -32,7 +50,7 @@ const failureOf = (channel: ChannelToPlan): PlanFailureReason | undefined => {
 
 export async function planSchedules({ db, log, now }: JobContext): Promise<PlanSummary> {
   const at = now();
-  const summary: PlanSummary = { planned: 0, slotsCreated: 0, failed: [], errors: 0 };
+  const summary: PlanSummary = { planned: 0, slotsCreated: 0, failed: [], replanned: 0, replanSlotsCreated: 0, errors: 0 };
   for (const channel of await listChannelsToPlan(db, at, PLAN_RUN_LOCAL_TIME)) {
     try {
       const reason = failureOf(channel);
@@ -44,7 +62,14 @@ export async function planSchedules({ db, log, now }: JobContext): Promise<PlanS
       }
       const plan = postingPlanSchema.parse(channel.posting_plan);
       const slots = planSlots(plan, channel.platform, channel.local_day);
-      const result = await planChannelDay(db, { channelId: channel.id, timezone: channel.timezone, localDay: channel.local_day, slots, now: at });
+      const result = await planChannelDay(db, {
+        channelId: channel.id,
+        timezone: channel.timezone,
+        postingPlan: channel.posting_plan,
+        localDay: channel.local_day,
+        slots,
+        now: at,
+      });
       if (result.ran) {
         summary.planned += 1;
         summary.slotsCreated += result.created;
@@ -55,6 +80,34 @@ export async function planSchedules({ db, log, now }: JobContext): Promise<PlanS
         job: 'schedule.plan',
         channelId: channel.id,
         localDay: channel.local_day,
+        err: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  for (const channel of await listChannelsToReplan(db, at)) {
+    try {
+      const reason = failureOf(channel);
+      if (channel.status !== 'active' || reason) {
+        // Nothing to refill. A channel that cannot be planned gets its failed run, and one warning, from the daily pass.
+        await dropReplan(db, { channelId: channel.id, queuedAt: channel.queued_at });
+        continue;
+      }
+      const slots = planSlots(postingPlanSchema.parse(channel.posting_plan), channel.platform, channel.local_day);
+      const result = await replanChannel(db, {
+        channelId: channel.id,
+        timezone: channel.timezone,
+        postingPlan: channel.posting_plan,
+        queuedAt: channel.queued_at,
+        slots,
+        now: at,
+      });
+      if (result.cleared) summary.replanned += 1;
+      summary.replanSlotsCreated += result.created;
+    } catch (error) {
+      summary.errors += 1;
+      log('error', 'channel re-planning failed', {
+        job: 'schedule.plan',
+        channelId: channel.id,
         err: error instanceof Error ? error.message : String(error),
       });
     }
