@@ -22,6 +22,9 @@ const isTimeZone = (value: string) => {
   }
 };
 
+/** An IANA time zone name. The database also refuses a zone Postgres does not know (#84). */
+export const timeZoneSchema = z.string().min(1).refine(isTimeZone, 'must be an IANA time zone like Asia/Ho_Chi_Minh');
+
 export const postingPlanSchema = z.strictObject({
   posts_per_day: z.number().int().min(0).max(3),
   shorts_per_week: z.number().int().min(0).max(7),
@@ -39,7 +42,7 @@ export const channelSettingsPatchSchema = z
         message: `must be one of: ${SUPPORTED_LANGUAGES.join(', ')}`,
         abort: true,
       }),
-    timezone: z.string().min(1).refine(isTimeZone, 'must be an IANA time zone like Asia/Ho_Chi_Minh'),
+    timezone: timeZoneSchema,
     posting_plan: postingPlanSchema,
   })
   .partial()

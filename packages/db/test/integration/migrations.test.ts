@@ -44,7 +44,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the eighteen tables, the view and the ten functions on an empty database', async () => {
+  it('create the twenty tables, the view and the eleven functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -56,6 +56,7 @@ describe('migrations', () => {
       { table_name: 'channel_mode_changes', table_type: 'BASE TABLE' },
       { table_name: 'channel_niche_periods', table_type: 'BASE TABLE' },
       { table_name: 'channel_status_periods', table_type: 'BASE TABLE' },
+      { table_name: 'channel_tokens', table_type: 'BASE TABLE' },
       { table_name: 'channels', table_type: 'BASE TABLE' },
       { table_name: 'core_content_versions', table_type: 'BASE TABLE' },
       { table_name: 'core_contents', table_type: 'BASE TABLE' },
@@ -63,6 +64,7 @@ describe('migrations', () => {
       { table_name: 'draft_revisions', table_type: 'BASE TABLE' },
       { table_name: 'legal_holds', table_type: 'BASE TABLE' },
       { table_name: 'niches', table_type: 'BASE TABLE' },
+      { table_name: 'oauth_state_uses', table_type: 'BASE TABLE' },
       { table_name: 'platform_warnings', table_type: 'BASE TABLE' },
       { table_name: 'policy_config', table_type: 'BASE TABLE' },
       { table_name: 'policy_config_current', table_type: 'VIEW' },
@@ -79,6 +81,7 @@ describe('migrations', () => {
       { name: 'channel_periods_no_truncate', secdef: false },
       { name: 'channel_periods_open', secdef: true },
       { name: 'channels_timezone_known', secdef: false },
+      { name: 'decrypt_token', secdef: true },
       { name: 'draft_revisions_same_platform_collision', secdef: false },
       { name: 'niches_never_deleted', secdef: false },
       { name: 'release_legal_hold', secdef: true },
@@ -110,6 +113,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 5 });
+    expect(applied.rows[0]).toEqual({ n: 6 });
   });
 });

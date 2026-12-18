@@ -1,4 +1,4 @@
-import { RUNTIME_ROLE, setRuntimePassword } from './login.js';
+import { CONNECTOR_ROLE, RUNTIME_ROLE, setLoginPassword, setRuntimePassword } from './login.js';
 import { runMigrations } from './migrate.js';
 import { createPool } from './pool.js';
 
@@ -7,12 +7,14 @@ export type MigrateLog = (level: 'info' | 'error', msg: string, extra?: object) 
 /**
  * What the `migrate` service does, as a function the tests can call: checks DATABASE_URL (the owner
  * role) and APP_DB_PASSWORD, applies the migrations, then sets the password of `app_rw`, the login
- * the api and worker use (nuoikenh#78). Re-running it with a new APP_DB_PASSWORD rotates the
- * password. Returns the process exit code.
+ * the api and worker use (nuoikenh#78), and of `connector_rw` from CONNECTOR_DB_PASSWORD, the login
+ * of the worker's token jobs (nuoikenh#86). Re-running it with a new value rotates that password.
+ * Returns the process exit code.
  */
 export async function migrateFromEnv(env: Record<string, string | undefined>, log: MigrateLog): Promise<number> {
   const url = env.DATABASE_URL;
   const password = env.APP_DB_PASSWORD;
+  const connectorPassword = env.CONNECTOR_DB_PASSWORD;
   if (!url) {
     log('error', 'DATABASE_URL is not set');
     return 1;
@@ -21,12 +23,18 @@ export async function migrateFromEnv(env: Record<string, string | undefined>, lo
     log('error', `APP_DB_PASSWORD is not set: it is the password of the ${RUNTIME_ROLE} login the api and worker use`);
     return 1;
   }
+  if (!connectorPassword?.trim()) {
+    log('error', `CONNECTOR_DB_PASSWORD is not set: it is the password of the ${CONNECTOR_ROLE} login the worker's token jobs use`);
+    return 1;
+  }
   const pool = createPool(url, { max: 1, connectionTimeoutMillis: 10_000 });
   try {
     await runMigrations(pool);
     log('info', 'migrations applied');
     await setRuntimePassword(pool, password);
     log('info', `${RUNTIME_ROLE} password set`);
+    await setLoginPassword(pool, CONNECTOR_ROLE, connectorPassword);
+    log('info', `${CONNECTOR_ROLE} password set`);
     return 0;
   } catch (error) {
     // drizzle wraps the Postgres error ("Failed query: …") and keeps it as the cause. Log only its

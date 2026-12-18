@@ -8,6 +8,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0005_channel_tokens` (design #61 §2, TL ruling on #86). `channel_tokens` holds each
+  channel's platform token as an AES-256-GCM envelope made in Node: a fresh data key per token, wrapped with
+  `TOKEN_KEK`, with `channel_id|platform` as additional data on both layers, so an envelope copied onto another
+  channel does not decrypt. `app` writes the envelope and reads only the non-secret columns. `decrypt_token()`
+  returns the envelope (never plaintext) to the NOLOGIN roles `connector` and `publisher` only; the new login
+  `connector_rw` (in `app` and `connector`) gets its password from `CONNECTOR_DB_PASSWORD`, set by `migrate`, which
+  now needs it. `oauth_state_uses` makes an OAuth state single-use. `src/tokens.ts` has `parseTokenKey`,
+  `encryptToken`, `decryptToken`, `storeToken`, `fetchToken`, `markTokenFailed`, `markTokenOk`,
+  `holdDispatchForToken` and `channelAccess`; `src/channels.ts` has `connectChannel` and `useOAuthState`.
+  `ops/backup/roles.sql` creates the new roles, and the backup round trip checks their grants. (nuoikenh#86)
+- `packages/adapters`: Meta OAuth for Facebook Pages (Facebook Login → long-lived user token → one Page token per
+  Page) and Threads (60-day token, refresh), and `@nuoikenh/adapters/testing` with a fake Meta for tests.
+  (nuoikenh#86)
+- `apps/api`: `GET /oauth/:platform/start?niche_id=&timezone=` and `GET /oauth/:platform/callback` for `facebook`
+  and `threads`. The state is signed, expires after 10 minutes and works once; a bad, expired or reused state is a
+  400, missing scopes a 422 with `scope_missing:<scope>` reasons, and neither writes a channel or token. A new
+  account becomes a channel in `setup` with English, review first and 1 post a day plus 3 Shorts a week; a known
+  account returns its channel unchanged with the new token. Query values are redacted from request logs.
+  `TOKEN_KEK` is required in production. (nuoikenh#86)
+- `apps/worker`: `tokens.check` and `tokens.refresh` (daily) on the `connector_rw` login
+  (`CONNECTOR_DATABASE_URL`). An invalid or undecryptable token sets `last_check_ok = false` ("access missing")
+  and holds the channel's approved and scheduled drafts with `hold_reason = 'token'`; Threads tokens are renewed
+  from day 50. Production needs `TOKEN_KEK` and `CONNECTOR_DATABASE_URL`. (nuoikenh#86)
 - `packages/db`: migration `0004_channel_periods` with `channel_niche_periods` and `channel_status_periods`
   (design #61 §2). Triggers on `channels` open the first niche and status period when a channel is inserted, and a
   niche or status change closes the open row and opens the next in the same statement, so the api and Directus
