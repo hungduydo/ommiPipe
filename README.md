@@ -38,7 +38,8 @@ Stop with `docker compose down` (add `-v` to delete the local data volumes).
 | Service | Port on 127.0.0.1 | What it is | Health check |
 |---|---|---|---|
 | `api` | 3300 | Fastify; OAuth callbacks, review endpoints, `GET /healthz` | `/healthz`: 200 with the DB up, 503 with it down |
-| `worker` | — | Background jobs (pg-boss arrives in nuoikenh#71); for now a DB heartbeat | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
+| `migrate` | — | One-shot: applies pending database migrations, then exits; `api` and `worker` start after it succeeds | exit code 0 |
+| `worker` | — | pg-boss jobs: the `system.cron_check` sample (every minute) and the retention jobs (`retention.audit`, daily) | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
 | `postgres` | 5432 | PostgreSQL 16 + pgvector 0.8.7 | `pg_isready` |
 | `directus` | 8055 | Directus 11 on the same database | `/server/health` |
 | `crawl4ai` | 11235 | Crawl4AI 0.9.6, fetches source pages | `/health` |
@@ -55,7 +56,7 @@ run in `ADAPTERS_MODE=dry-run` in this stack. Sentry is off unless `SENTRY_DSN` 
 | `pnpm lint` | ESLint (typescript-eslint) in every workspace |
 | `pnpm typecheck` | `tsc --noEmit`, strict, sources and tests |
 | `pnpm test` | Vitest unit tests in every workspace |
-| `pnpm test:integration` | Integration tests (Testcontainers; the first suites come with nuoikenh#71) |
+| `pnpm test:integration` | Integration tests on a real PostgreSQL 16 + pgvector in Testcontainers (needs Docker) |
 
 Run one workspace with a filter, e.g. `pnpm --filter @nuoikenh/api test`.
 
@@ -64,10 +65,10 @@ Run one workspace with a filter, e.g. `pnpm --filter @nuoikenh/api test`.
 ```
 apps/
   api/        HTTP entry point (Fastify)
-  worker/     job entry point (pg-boss from nuoikenh#71)
+  worker/     job entry point: pg-boss cron jobs and the retention-job framework
 packages/
   shared/     env parsing (zod), Sentry set-up
-  db/         Postgres pool and health check; Drizzle schema from nuoikenh#71
+  db/         Postgres pool, Drizzle schema, SQL migrations (migrations/README.md), policy and retention helpers
   domain/     domain types, schemas and rules
   llm/        LLM provider abstraction and versioned prompts (ADR-005)
   adapters/   publishing adapters: Facebook Page, Threads, YouTube (ADR-018)

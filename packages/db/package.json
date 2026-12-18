@@ -7,18 +7,29 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run -c vitest.integration.config.ts",
+    "db:generate": "drizzle-kit generate",
+    "migrate": "node dist/migrate-cli.js"
   },
   "dependencies": {
-    "pg": "8.23.1"
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "@nuoikenh/domain": "workspace:*"
   },
   "devDependencies": {
-    "@types/pg": "8.23.1"
+    "@testcontainers/postgresql": "12.2.2",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11"
   }
 }
