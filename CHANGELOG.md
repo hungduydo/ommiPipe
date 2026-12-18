@@ -8,6 +8,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0005_schedule` with `schedule_slots` (`unique (channel_id, kind, slot_at)`; a slot
+  exists before any content, and `draft.adapt` fills it with the `channel_drafts` row of the same key) and
+  `schedule_runs` (one row per channel and local day, `planned` or `failed` with a reason). `app` only selects
+  and inserts in both. `src/schedule.ts` has `listChannelsToPlan`, `planChannelDay` and `recordPlanFailure`.
+  (nuoikenh#85)
+- `packages/domain`: `planSlots` and the posting windows (design #61 §5). Posts by posts per day: 12:00;
+  12:00 and 18:00; 09:00, 12:00 and 18:00. Shorts at 17:00 on fixed weekdays (3 a week: Mon, Wed, Fri). The
+  times are fixed, so a rerun creates the same slots, and any 7 consecutive days hold the plan exactly.
+  (nuoikenh#85)
+- `apps/worker`: the `schedule.plan` job. It sweeps every 5 minutes and plans each `active` channel whose local
+  day has reached 00:05 and has no run yet: slots for the next 7 local days, converted by Postgres in the
+  channel's zone (DST included), none in the past. The run row and the slots go in one statement, so a retry,
+  two workers or a DST day never plan a day twice. Paused, setup and closed channels get no slots. A channel
+  with an unknown zone or a plan out of range gets a `failed` run with the reason and a warning, once; the
+  other channels go on. An unexpected error fails the run after the others, so pg-boss retries it. (nuoikenh#85)
 - `packages/db`: migration `0004_channel_periods` with `channel_niche_periods` and `channel_status_periods`
   (design #61 §2). Triggers on `channels` open the first niche and status period when a channel is inserted, and a
   niche or status change closes the open row and opens the next in the same statement, so the api and Directus

@@ -44,7 +44,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the eighteen tables, the view and the ten functions on an empty database', async () => {
+  it('create the twenty tables, the view and the ten functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -68,6 +68,8 @@ describe('migrations', () => {
       { table_name: 'policy_config_current', table_type: 'VIEW' },
       { table_name: 'policy_keys', table_type: 'BASE TABLE' },
       { table_name: 'review_decisions', table_type: 'BASE TABLE' },
+      { table_name: 'schedule_runs', table_type: 'BASE TABLE' },
+      { table_name: 'schedule_slots', table_type: 'BASE TABLE' },
       { table_name: 'sources', table_type: 'BASE TABLE' },
     ]);
     const functions = await db.pool.query<{ name: string; secdef: boolean }>(
@@ -110,6 +112,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 5 });
+    expect(applied.rows[0]).toEqual({ n: 6 });
   });
 });

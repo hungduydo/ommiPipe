@@ -27,3 +27,4 @@ export { createPool, type PoolOptions } from './pool.js';
 export { purgeAuditLog } from './retention.js';
 export * as schema from './schema.js';
 export type { SqlClient } from './sql.js';
+export { listChannelsToPlan, planChannelDay, recordPlanFailure, type ChannelToPlan, type LocalSlot, type PlanFailureReason } from './schedule.js';

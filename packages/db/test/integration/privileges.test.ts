@@ -42,6 +42,9 @@ const SLICE_A2_TABLES = [
   'review_decisions',
 ];
 
+/** nuoikenh#85: `schedule.plan` inserts slots and run rows; nobody but the owner changes or removes them. */
+const SCHEDULE_TABLES = ['schedule_slots', 'schedule_runs'];
+
 /** nuoikenh#84: written only by the SECURITY DEFINER triggers on `channels`; `app` only reads them. */
 const READ_ONLY_TABLES = ['channel_niche_periods', 'channel_status_periods'];
 
@@ -126,6 +129,17 @@ describe('the app role', () => {
     // channels: insert is granted per column, without review_mode (see the test below).
     expect(rows.map((r) => r.privilege)).toEqual(table === 'channels' ? ['SELECT'] : ['INSERT', 'SELECT']);
     await expect(asApp(`update ${table} set id = id`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });
+  });
+
+  it.each(SCHEDULE_TABLES)('reads and inserts %s, never updates, deletes or truncates (nuoikenh#85)', async (table) => {
+    const { rows } = await db.pool.query<{ privilege: string }>(
+      `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = $1 order by 1`,
+      [table],
+    );
+    expect(rows.map((r) => r.privilege)).toEqual(['INSERT', 'SELECT']);
+    await expect(asApp(`update ${table} set channel_id = channel_id`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });
   });

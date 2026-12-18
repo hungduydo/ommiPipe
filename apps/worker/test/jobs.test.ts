@@ -23,9 +23,11 @@ describe('retention jobs', () => {
     expect(retentionJobs.map((j) => j.name)).toEqual(['retention.audit']);
   });
 
-  it('the worker runs the sample cron job and every retention job', () => {
+  it('the worker runs the sample cron job, schedule.plan and every retention job', () => {
     expect(cronJobs.map((j) => [j.name, j.cron])).toEqual([
       ['system.cron_check', '* * * * *'],
+      // Sweeps every 5 minutes; each channel is planned once per local day from 00:05 (nuoikenh#85).
+      ['schedule.plan', '*/5 * * * *'],
       ['retention.audit', '17 3 * * *'],
     ]);
   });
