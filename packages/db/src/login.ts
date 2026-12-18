@@ -9,10 +9,35 @@ export const PGBOSS_SCHEMA = 'pgboss';
 /**
  * Sets the password of `app_rw`. `migrate` runs it on every run, so changing APP_DB_PASSWORD and
  * re-running `migrate` rotates it. DDL takes no parameters, so the value is escaped as a literal.
+ *
+ * Roles are cluster-wide: when another session changes `app_rw` at the same moment (a second
+ * `migrate`, or parallel test databases on one server), Postgres fails the ALTER ROLE with
+ * "tuple concurrently updated" (XX000). That is retried a few times with a short, growing delay.
+ * Any other error, and the last failed attempt, is thrown.
  */
-export async function setRuntimePassword(db: SqlClient, password: string): Promise<void> {
+export async function setRuntimePassword(
+  db: SqlClient,
+  password: string,
+  options: { attempts?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<void> {
   if (password.trim() === '') throw new Error(`the ${RUNTIME_ROLE} password is empty`);
-  await db.query(`alter role ${RUNTIME_ROLE} password ${pg.escapeLiteral(password)}`);
+  const attempts = options.attempts ?? 8;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await db.query(`alter role ${RUNTIME_ROLE} password ${pg.escapeLiteral(password)}`);
+      return;
+    } catch (error) {
+      if (!isConcurrentRoleUpdate(error) || attempt >= attempts) throw error;
+      await sleep(25 * attempt);
+    }
+  }
+}
+
+/** Postgres reports a concurrent catalog update as internal error XX000 with this message. */
+function isConcurrentRoleUpdate(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  return e?.code === 'XX000' && typeof e.message === 'string' && e.message.includes('tuple concurrently updated');
 }
 
 export interface DatabaseLogin {

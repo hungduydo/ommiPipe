@@ -12,7 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   update or delete on the audit tables. Migration `0001_runtime_role` creates the role and the `pgboss` schema it
   owns; `migrate` (owner role) sets its password from the new `APP_DB_PASSWORD`. Both services stop at start on a
   refused login, and in production also on an owner or superuser login. pg-boss uses `pgboss` and does not create
-  schemas. (nuoikenh#78)
+  schemas. Setting the password retries Postgres's "tuple concurrently updated" (XX000), which a parallel change
+  of the cluster-wide role can cause. (nuoikenh#78)
 - `packages/db`: Drizzle schema and the first migration (`0000_cross_cutting`) with the cross-cutting tables
   `policy_keys`, `policy_config` (append-only versions, view `policy_config_current`), `cost_ledger`,
   `legal_holds` and `audit_log` (data-model.md §11). The six policy keys from §11.1 are seeded. The `app`

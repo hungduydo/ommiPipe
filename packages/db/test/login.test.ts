@@ -19,6 +19,43 @@ describe('setRuntimePassword', () => {
     await expect(setRuntimePassword(db, ' \t')).rejects.toThrow(/empty/);
     expect(sent).toEqual([]);
   });
+
+  // QA bounce 2: parallel ALTER ROLE on the cluster-wide role failed `migrate` with XX000.
+  const concurrent = () => Object.assign(new Error('tuple concurrently updated'), { code: 'XX000' });
+  const failing = (errors: Error[]) => {
+    const sent: string[] = [];
+    const db = {
+      query: async (text: string) => {
+        sent.push(text);
+        const error = errors.shift();
+        if (error) throw error;
+        return { rows: [] };
+      },
+    };
+    return { sent, db };
+  };
+
+  it('retries "tuple concurrently updated" (XX000) and then succeeds', async () => {
+    const { sent, db } = failing([concurrent(), concurrent()]);
+    const waits: number[] = [];
+    await setRuntimePassword(db, 'pw', { sleep: async (ms) => void waits.push(ms) });
+    expect(sent).toHaveLength(3);
+    expect(waits).toEqual([25, 50]);
+  });
+
+  it('gives up after the last attempt and throws the XX000', async () => {
+    const { sent, db } = failing([concurrent(), concurrent(), concurrent()]);
+    await expect(setRuntimePassword(db, 'pw', { attempts: 3, sleep: async () => undefined })).rejects.toMatchObject({ code: 'XX000' });
+    expect(sent).toHaveLength(3);
+  });
+
+  it('does not retry any other error, also not another XX000', async () => {
+    for (const error of [Object.assign(new Error('role "app_rw" does not exist'), { code: '42704' }), Object.assign(new Error('cache lookup failed'), { code: 'XX000' })]) {
+      const { sent, db } = failing([error]);
+      await expect(setRuntimePassword(db, 'pw', { sleep: async () => undefined })).rejects.toBe(error);
+      expect(sent).toHaveLength(1);
+    }
+  });
 });
 
 describe('waitForDatabaseLogin', () => {

@@ -21,19 +21,10 @@ export const startPostgres = (): Promise<StartedPostgreSqlContainer> => new Post
 export const TEST_RUNTIME_PASSWORD = 'app-rw-test-only';
 
 /**
- * Parallel test files share the cluster-wide `app_rw` role, and two ALTER ROLE on one role at the same
- * moment fail with "tuple concurrently updated" (XX000). The value is the same, so retry.
+ * Parallel test files share the cluster-wide `app_rw` role, so their ALTER ROLE can collide;
+ * `setRuntimePassword` retries that (XX000). More attempts here, as many files start at once.
  */
-async function setTestPassword(pool: pg.Pool) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await setRuntimePassword(pool, TEST_RUNTIME_PASSWORD);
-    } catch (error) {
-      if ((error as { code?: string }).code !== 'XX000' || attempt === 10) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
-    }
-  }
-}
+const setTestPassword = (pool: pg.Pool) => setRuntimePassword(pool, TEST_RUNTIME_PASSWORD, { attempts: 20 });
 
 export interface TestDatabase {
   /** The owner (migration) login. */
