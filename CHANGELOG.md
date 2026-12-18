@@ -20,6 +20,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `MVP_PLATFORMS` and `publishModeOf`. `packages/db`: `activateChannel`, a single statement that only updates
   while the checks still hold (still in `setup`, a usable token with the scopes), and `getActivationToken`.
   (nuoikenh#91)
+- `packages/db`: migration `0011_sourcing` with pgvector and the sourcing tables of design #62 §3:
+  `source_registry`, `source_candidates` (unique URL hash, reject reason if and only if rejected, a bge-m3
+  embedding with an HNSW cosine index, no link to `assets`), `topics` (one selected per niche, language and
+  day) and `coverage_gaps`. Language `en` only (D30). `app` may update only the registry switch, type and
+  fetch result, a candidate's status, reason and embedding, and a topic's status; no delete. (nuoikenh#93)
+- `packages/domain`: `coreBriefSchema` for `core_content_versions.brief`. Each claim has a uuid
+  `source_id`, a quote and a span; at least 2 claims; every cited source is credited with an originator
+  and an http(s) URL; `briefIssues` names the claim at fault. (nuoikenh#93)
+
 - `packages/db`: migration `0010_schedule` with `schedule_slots` (`unique (channel_id, kind, slot_at)`; a slot
   exists before any content, and `draft.adapt` fills it with the `channel_drafts` row of the same key) and
   `schedule_runs` (one row per channel and local day, `planned` or `failed` with a reason). `app` only selects
