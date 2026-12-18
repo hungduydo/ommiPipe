@@ -1,9 +1,11 @@
 // Checks on the scene JSON: structure first, then what the loaded libraries require (nuoikenh#95).
-import {PRESETS, VIEWS, hasBlock} from './defaults';
+import {VIEWS, hasBlock} from './defaults';
 import type {Prop, SceneSpec} from './types';
 
 // Structural checks on the scene JSON (run before libraries are loaded).
-export const validateSpec = (spec: SceneSpec): string[] => {
+// presets: the environment ids the registry knows (ENVIRONMENT_IDS); scene/ does not import the drawing.
+export const validateSpec = (spec: SceneSpec, presets: readonly string[]): string[] => {
+  const unknown = (p: string) => `"${p}" is not a known environment (${presets.join(', ')})`;
   const err: string[] = [];
   if (!spec || typeof spec.durationSec !== 'number' || spec.durationSec <= 0) err.push('durationSec must be a number of seconds > 0');
   if (!Array.isArray(spec?.timeline) || spec.timeline.length === 0) err.push('timeline needs at least one item');
@@ -17,11 +19,11 @@ export const validateSpec = (spec: SceneSpec): string[] => {
     if (it.view && !VIEWS.includes(it.view)) err.push(`timeline[${i}].view must be "front" or "side" (got "${it.view}")`);
   });
   if (spec?.background?.mood && !['sunset', 'dawn', 'night', 'day'].includes(spec.background.mood)) err.push(`background.mood is not valid: ${spec.background.mood}`);
-  if (spec?.background?.preset && !PRESETS.includes(spec.background.preset)) err.push(`background.preset is not valid: ${spec.background.preset}`);
+  if (spec?.background?.preset && !presets.includes(spec.background.preset)) err.push(`background.preset ${unknown(spec.background.preset)}`);
   (spec?.shots ?? []).forEach((sh, i, arr) => {
     if (!(sh.end > sh.start)) err.push(`shots[${i}]: end must be greater than start`);
     if (i > 0 && Math.abs(sh.start - arr[i - 1].end) > 0.05) err.push(`shots[${i}] must start where the previous shot ends (${arr[i - 1].end})`);
-    if (sh.preset && !PRESETS.includes(sh.preset)) err.push(`shots[${i}].preset is not valid: ${sh.preset}`);
+    if (sh.preset && !presets.includes(sh.preset)) err.push(`shots[${i}].preset ${unknown(sh.preset)}`);
   });
   if (spec?.cast) {
     if (spec.cast.filter((a) => a.main).length > 1) err.push('cast: only one actor can be main');
