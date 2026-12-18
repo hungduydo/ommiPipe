@@ -87,3 +87,14 @@ export {
   type LocalSlot,
   type PlanFailureReason,
 } from './schedule.js';
+export {
+  approveVoiceProfile,
+  getApprovedVoiceProfile,
+  requestVoiceChanges,
+  saveVoiceDraft,
+  seedVoiceExample,
+  VoiceProfileInvalidError,
+  VoiceProfileNotDraftError,
+  VoiceProfileNotFoundError,
+  type VoiceProfileRow,
+} from './voice.js';

@@ -20,6 +20,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `MVP_PLATFORMS` and `publishModeOf`. `packages/db`: `activateChannel`, a single statement that only updates
   while the checks still hold (still in `setup`, a usable token with the scopes), and `getActivationToken`.
   (nuoikenh#91)
+- `packages/db`: migration `0012_voice_profiles` with `voice_profiles` and the append-only
+  `voice_profile_decisions` (design #19 §2):
+  - at most one approved and one draft version per channel;
+  - only a draft's content can change, and the status moves draft → approved → superseded, for every role;
+  - approval only through `approve_voice_profile()`, which supersedes the old version, approves the draft and
+    records the decision in one transaction, under a per-channel lock;
+  - `draft_revisions.voice_profile_id` must name a profile of the same channel;
+  - the `ai_ism.en` policy key, seeded with the BA's English editing list.
+  `saveVoiceDraft`, `approveVoiceProfile`, `requestVoiceChanges`, `getApprovedVoiceProfile` and
+  `seedVoiceExample` (the BA's worked example, as a draft only). (nuoikenh#92)
+- `packages/domain`: the voice profile zod schema (design #19 §3): partial for a draft, full for approval,
+  strict keys, 32 KB at most, no phrase both preferred and avoided; `aiIsmListSchema` for `ai_ism.en`.
+  (nuoikenh#92)
 - `packages/db`: migration `0011_sourcing` with pgvector and the sourcing tables of design #62 §3:
   `source_registry`, `source_candidates` (unique URL hash, reject reason if and only if rejected, a bge-m3
   embedding with an HNSW cosine index, no link to `assets`), `topics` (one selected per niche, language and
