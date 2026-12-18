@@ -27,6 +27,9 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channels.status UPDATE',
   'channels.timezone UPDATE',
   'channels.token_ref UPDATE',
+  // Closing the open niche or status period when a channel changes (#84); a trigger allows nothing else.
+  'channel_niche_periods.to_date UPDATE',
+  'channel_status_periods.to_ts UPDATE',
 ];
 
 /** The tables of nuoikenh#74: `app` reads and inserts in each. */
@@ -40,6 +43,9 @@ const SLICE_A2_TABLES = [
   'channel_drafts',
   'draft_revisions',
   'review_decisions',
+  // nuoikenh#84
+  'channel_niche_periods',
+  'channel_status_periods',
 ];
 
 describe('the app role', () => {

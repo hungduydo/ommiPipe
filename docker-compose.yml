@@ -96,6 +96,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # Directus reads the schema on start, so the tables must exist first (nuoikenh#84).
+      migrate:
+        condition: service_completed_successfully
     environment:
       SECRET: ${DIRECTUS_SECRET:-local-only-directus-secret-change-me}
       PUBLIC_URL: http://localhost:${DIRECTUS_HOST_PORT:-8055}
@@ -118,6 +121,21 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+
+  # One-shot: sets how Directus shows and edits niches and channels (nuoikenh#84). Metadata only,
+  # through the Directus API; the tables and their guards come from the migrations.
+  directus-setup:
+    build: .
+    image: nuoikenh-app:local
+    restart: 'no'
+    command: [node, ops/directus/setup-collections.mjs]
+    environment:
+      DIRECTUS_URL: http://directus:8055
+      DIRECTUS_ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL:-admin@example.com}
+      DIRECTUS_ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD:-local-admin-change-me}
+    depends_on:
+      directus:
+        condition: service_healthy
 
   crawl4ai:
     image: unclecode/crawl4ai:0.9.6

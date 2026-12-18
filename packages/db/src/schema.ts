@@ -1,7 +1,7 @@
 /**
  * Drizzle schema: the cross-cutting tables (nuoikenh#71, data-model.md §11), the shared library
  * (nuoikenh#73, data-model.md §3 and §10) and channels, core content and drafts (nuoikenh#74,
- * data-model.md §10.1). drizzle-kit
+ * data-model.md §10.1) and the channel niche and status periods (nuoikenh#84). drizzle-kit
  * generates the table DDL of each migration from this file; the roles, the view, the functions and
  * the seed rows are hand-written SQL at the end of the migration (see migrations/README.md).
  */
@@ -518,5 +518,56 @@ export const reviewDecisions = pgTable(
     check('review_decisions_decision_known', sql`decision IN ('approve', 'reject', 'edit')`),
     foreignKey({ name: 'review_decisions_draft_same_channel_fk', columns: [t.channelId, t.draftId], foreignColumns: [channelDrafts.channelId, channelDrafts.id] }),
     foreignKey({ name: 'review_decisions_revision_fk', columns: [t.draftId, t.revision], foreignColumns: [draftRevisions.draftId, draftRevisions.revision] }),
+  ],
+);
+
+/**
+ * Which niche a channel was in, day by day (nuoikenh#84, design #61 §2). Append-only: a niche change
+ * closes the open row and opens a new one, written by a trigger on `channels` so every path (the api,
+ * Directus) keeps it. Days are in the channel's timezone and periods are half-open, `[from_date,
+ * to_date)`; `to_date` null is the current niche. #64 attributes each channel-day through this table.
+ */
+export const channelNichePeriods = pgTable(
+  'channel_niche_periods',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id),
+    nicheId: uuid('niche_id')
+      .notNull()
+      .references(() => niches.id),
+    fromDate: date('from_date').notNull(),
+    toDate: date('to_date'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('channel_niche_periods_one_open').on(t.channelId).where(sql`to_date IS NULL`),
+    index('channel_niche_periods_channel_from_idx').on(t.channelId, t.fromDate),
+    index('channel_niche_periods_niche_idx').on(t.nicheId),
+    check('channel_niche_periods_order', sql`to_date IS NULL OR to_date >= from_date`),
+  ],
+);
+
+/**
+ * A channel's status over time (nuoikenh#84, design #61 §2): pause and resume history, so paused days
+ * are not counted as nurtured days (#64). Append-only like the niche periods, `[from_ts, to_ts)`.
+ */
+export const channelStatusPeriods = pgTable(
+  'channel_status_periods',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id),
+    status: text('status').$type<'setup' | 'active' | 'paused' | 'closed'>().notNull(),
+    fromTs: timestamp('from_ts', { withTimezone: true }).notNull(),
+    toTs: timestamp('to_ts', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('channel_status_periods_one_open').on(t.channelId).where(sql`to_ts IS NULL`),
+    index('channel_status_periods_channel_from_idx').on(t.channelId, t.fromTs),
+    check('channel_status_periods_status_known', sql`status IN ('setup', 'active', 'paused', 'closed')`),
+    check('channel_status_periods_order', sql`to_ts IS NULL OR to_ts >= from_ts`),
   ],
 );
