@@ -130,6 +130,24 @@ describe('channels, core content and drafts (nuoikenh#74)', () => {
       await expect(channel({ [column]: value })).rejects.toMatchObject({ code: CHECK });
     });
 
+    it('cannot be put in auto_publish by the app login, at insert or by update (D28, ADR-017; TL bounce 1)', async () => {
+      const n = await niche();
+      const client = new pg.Client({ connectionString: db.runtimeUrl });
+      await client.connect();
+      try {
+        for (const mode of ['auto_publish', 'review_first']) {
+          await expect(insert('channels', channelRow(n.id, { review_mode: mode }), client)).rejects.toMatchObject({ code: DENIED });
+        }
+        const c = await insert('channels', channelRow(n.id), client);
+        expect(c.review_mode).toBe('review_first');
+        await expect(client.query(`update channels set review_mode = 'auto_publish' where id = $1`, [c.id])).rejects.toMatchObject({ code: DENIED });
+        await expect(client.query(`update channels set display_name = 'Renamed', status = 'active' where id = $1`, [c.id])).resolves.toMatchObject({ rowCount: 1 });
+        await expect(db.pool.query('select review_mode from channels where id = $1', [c.id])).resolves.toMatchObject({ rows: [{ review_mode: 'review_first' }] });
+      } finally {
+        await client.end();
+      }
+    });
+
     it('make the channel ids in audit_log and cost_ledger real foreign keys', async () => {
       const c = await channel();
       await insert('audit_log', { actor_kind: 'job', actor: 'x', action: 'y', subject_type: 'channel', channel_id: c.id });

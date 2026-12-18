@@ -17,13 +17,13 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channel_drafts.current_revision UPDATE',
   'channel_drafts.hold_reason UPDATE',
   'channel_drafts.status UPDATE',
-  // Channel settings, the review switch and activation (#61, #63). Not platform or account.
+  // Channel settings and activation (#61). Not platform or account, and not review_mode: that switch
+  // goes only through set_review_mode() (#63), with its channel_mode_changes row (D28, ADR-017).
   'channels.display_name UPDATE',
   'channels.language UPDATE',
   'channels.niche_id UPDATE',
   'channels.nurtured_from UPDATE',
   'channels.posting_plan UPDATE',
-  'channels.review_mode UPDATE',
   'channels.status UPDATE',
   'channels.timezone UPDATE',
   'channels.token_ref UPDATE',
@@ -120,7 +120,8 @@ describe('the app role', () => {
       `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = $1 order by 1`,
       [table],
     );
-    expect(rows.map((r) => r.privilege)).toEqual(['INSERT', 'SELECT']);
+    // channels: insert is granted per column, without review_mode (see the test below).
+    expect(rows.map((r) => r.privilege)).toEqual(table === 'channels' ? ['SELECT'] : ['INSERT', 'SELECT']);
     await expect(asApp(`update ${table} set id = id`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });

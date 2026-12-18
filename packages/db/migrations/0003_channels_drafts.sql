@@ -155,13 +155,21 @@ ALTER TABLE "cost_ledger" ADD CONSTRAINT "cost_ledger_channel_id_channels_id_fk"
 -- `app` reads and inserts. History (warnings, mode changes, revisions, decisions) is append-only.
 -- The only updates are the columns a channel's settings and a draft's status change through
 -- (#61, #63); test/integration/privileges.test.ts lists them, so a new one needs a review.
+-- `channels.review_mode` is neither inserted nor updated by `app` (D28, ADR-017): a channel starts in
+-- `review_first` (the default), and the switch goes only through `set_review_mode()` (#63, design §5),
+-- which writes the `channel_mode_changes` row in the same transaction.
 REVOKE ALL ON niches, channels, platform_warnings, channel_mode_changes, core_contents, core_content_versions,
   channel_drafts, draft_revisions, review_decisions FROM PUBLIC;
 --> statement-breakpoint
-GRANT SELECT, INSERT ON niches, channels, platform_warnings, channel_mode_changes, core_contents,
+GRANT SELECT, INSERT ON niches, platform_warnings, channel_mode_changes, core_contents,
   core_content_versions, channel_drafts, draft_revisions, review_decisions TO app;
 --> statement-breakpoint
-GRANT UPDATE (niche_id, display_name, language, timezone, review_mode, posting_plan, token_ref, status, nurtured_from)
+GRANT SELECT ON channels TO app;
+--> statement-breakpoint
+GRANT INSERT (id, niche_id, platform, external_account_id, display_name, language, timezone, posting_plan, token_ref,
+  status, nurtured_from, brand_id) ON channels TO app;
+--> statement-breakpoint
+GRANT UPDATE (niche_id, display_name, language, timezone, posting_plan, token_ref, status, nurtured_from)
   ON channels TO app;
 --> statement-breakpoint
 GRANT UPDATE (status, hold_reason, current_revision, approved_revision) ON channel_drafts TO app;
