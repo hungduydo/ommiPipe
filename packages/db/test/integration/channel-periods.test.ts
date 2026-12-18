@@ -157,14 +157,14 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
       try {
         await attacker.query(`create temp table channel_niche_periods (channel_id uuid, niche_id uuid, from_date date, to_date date)`);
         await attacker.query(`create temp table channel_status_periods (channel_id uuid, status text, from_ts timestamptz, to_ts timestamptz)`);
-        const next = await createNiche(attacker, { name: `niche ${randomUUID()}` });
+        const next = await createNiche(attacker, { name: `niche ${randomUUID()}` }, OWNER);
         const { rows } = await attacker.query<{ id: string; niche_id: string }>(
           `insert into channels (niche_id, platform, external_account_id, display_name, language, timezone, status)
            values ($1, 'threads', $2, 'A page', 'en', 'UTC', 'setup') returning id, niche_id`,
           [(await niche()).id, randomUUID()],
         );
         const c = rows[0]!;
-        await updateChannelSettings(attacker, c.id, { niche_id: next.id });
+        await updateChannelSettings(attacker, c.id, { niche_id: next.id }, OWNER);
         await attacker.query(`update channels set status = 'active' where id = $1`, [c.id]);
 
         const caught = await attacker.query<{ n: number }>(

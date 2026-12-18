@@ -78,8 +78,10 @@ services:
       PORT: 3000
       PGAPPNAME: api
       # Every call but /healthz and the OAuth callback needs it (nuoikenh#87, ADR-021). Only api and
-      # directus get it, never the worker. A local-only test value; production takes it from SOPS.
-      API_SERVICE_TOKEN: ${API_SERVICE_TOKEN:-local-only-api-service-token-not-for-production}
+      # directus get it, never the worker. No fallback on purpose: this file runs on the VPS too, so a
+      # default here would be a published token in production. Unset, the api refuses to start. Locally
+      # it comes from .env (README, quick start); in production from SOPS.
+      API_SERVICE_TOKEN: ${API_SERVICE_TOKEN:-}
       # The OAuth callback base registered in the Meta app; localhost only until #87.
       OAUTH_REDIRECT_BASE: ${OAUTH_REDIRECT_BASE:-http://localhost:${API_HOST_PORT:-3300}}
     ports:
@@ -130,7 +132,7 @@ services:
       TELEMETRY: 'false'
       # The nuoikenh-api endpoint extension calls the api with this token and the owner's user id (#87).
       NUOIKENH_API_URL: http://api:3000
-      API_SERVICE_TOKEN: ${API_SERVICE_TOKEN:-local-only-api-service-token-not-for-production}
+      API_SERVICE_TOKEN: ${API_SERVICE_TOKEN:-}
     ports:
       - 127.0.0.1:${DIRECTUS_HOST_PORT:-8055}:8055
     volumes:

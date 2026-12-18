@@ -13,14 +13,17 @@
  * Plain JavaScript with no dependencies, so Directus loads it from the mounted folder without a build.
  */
 
+/** Values published in the repository, never a valid token (same list as apps/api/src/auth.ts; a test checks). */
+export const PUBLISHED_SERVICE_TOKENS = ['local-only-api-service-token-not-for-production'];
+
 const forbidden = (res) => res.status(403).json({ error: 'forbidden', message: 'sign in to Directus as the owner' });
 
 export function createApiProxy({ apiUrl, token, fetch: fetchImpl = globalThis.fetch, log }) {
   return async (req, res) => {
     const who = req.accountability;
     if (!who || typeof who.user !== 'string' || who.user === '' || who.admin !== true) return forbidden(res);
-    if (!apiUrl || !token) {
-      log?.error('nuoikenh api proxy: NUOIKENH_API_URL or API_SERVICE_TOKEN is not set');
+    if (!apiUrl || !token || PUBLISHED_SERVICE_TOKENS.includes(token)) {
+      log?.error('nuoikenh api proxy: NUOIKENH_API_URL or API_SERVICE_TOKEN is not set, or the token is a published value');
       return res.status(503).json({ error: 'api_not_configured' });
     }
 

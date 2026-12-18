@@ -19,6 +19,14 @@ export const OPEN_ROUTES: ReadonlyArray<{ method: string; url: string }> = [
   { method: 'GET', url: '/oauth/:platform/callback' },
 ];
 
+/**
+ * Values published in this repository, so never a valid token in any mode (TL review of nuoikenh#87).
+ * The first is the fallback docker-compose.yml had until then. Compose now has no fallback: the local
+ * stack runs with NODE_ENV=production too, and the VPS uses the same file, so any default there would
+ * reach production. The Directus extension keeps the same list (a test checks they match).
+ */
+export const PUBLISHED_SERVICE_TOKENS: readonly string[] = ['local-only-api-service-token-not-for-production'];
+
 /** The token must hold at least 32 random bytes (ADR-021); measured as UTF-8 bytes of the value. */
 export const MIN_TOKEN_BYTES = 32;
 
@@ -45,6 +53,7 @@ export function registerAuth(app: FastifyInstance, serviceToken: string) {
   if (Buffer.byteLength(serviceToken, 'utf8') < MIN_TOKEN_BYTES) {
     throw new Error(`API_SERVICE_TOKEN must be at least ${MIN_TOKEN_BYTES} bytes`);
   }
+  if (PUBLISHED_SERVICE_TOKENS.includes(serviceToken)) throw new Error('API_SERVICE_TOKEN is a value published in the repository');
   const expected = digest(serviceToken);
   app.decorateRequest('actor', undefined);
 
