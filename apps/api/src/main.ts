@@ -7,6 +7,8 @@ const env = loadApiEnv();
 const app = buildApp({
   logger: { level: env.LOG_LEVEL },
   checkDb: () => checkDatabase(pool),
+  // Read lazily: the pool is created below, and no request is served before the login is verified.
+  db: { query: (text, values) => pool.query(text, values) },
 });
 const pool = createPool(env.DATABASE_URL, {
   // Log the reason only: the pg error carries the whole client object.

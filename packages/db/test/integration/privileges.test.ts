@@ -35,6 +35,9 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'publish_attempts.outcome UPDATE',
   // Set once, after a deletion_confirmed event (publications_deleted_once, #82, §5).
   'publications.deleted_at UPDATE',
+  // Closing the open niche or status period when a channel changes (#84); a trigger allows nothing else.
+  'channel_niche_periods.to_date UPDATE',
+  'channel_status_periods.to_ts UPDATE',
 ];
 
 /** The tables of nuoikenh#74 and #81: `app` reads and inserts in each. */
@@ -53,6 +56,9 @@ const SLICE_A2_TABLES = [
   'publish_attempts', // nuoikenh#82; inserted without the outcome columns
   'publications', // nuoikenh#82
   'publication_events', // nuoikenh#82
+  // nuoikenh#84
+  'channel_niche_periods',
+  'channel_status_periods',
 ];
 
 describe('the app role', () => {

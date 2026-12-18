@@ -1,0 +1,194 @@
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { createNiche, DuplicateNicheError, getChannel, listNichePeriods, UnknownNicheError, updateChannelSettings } from '../../src/index.js';
+import { createTestDatabase, type TestDatabase } from '../../src/testing.js';
+
+// nuoikenh#84: channel niche and status periods (design #61 §2), niche and channel settings (§4).
+const DENIED = '42501';
+const CHECK = '23514';
+const UNIQUE = '23505';
+
+describe('channel niche and status periods (nuoikenh#84)', () => {
+  let db: TestDatabase;
+  /** The api and worker login (nuoikenh#78): every write here goes through the `app` grants. */
+  let rw: pg.Client;
+  beforeAll(async () => {
+    db = await createTestDatabase(inject('postgresUrl'));
+    rw = new pg.Client({ connectionString: db.runtimeUrl });
+    await rw.connect();
+  });
+  afterAll(async () => {
+    await rw.end();
+    await db.drop();
+  });
+
+  const niche = (name = `niche ${randomUUID()}`) => createNiche(rw, { name });
+  const channel = async (over: Record<string, unknown> = {}) => {
+    const row = {
+      niche_id: (await niche()).id,
+      platform: 'facebook',
+      external_account_id: randomUUID(),
+      display_name: 'A page',
+      language: 'en',
+      timezone: 'Asia/Ho_Chi_Minh',
+      status: 'setup',
+      ...over,
+    };
+    const columns = Object.keys(row);
+    const { rows } = await rw.query<{ id: string; niche_id: string }>(
+      `insert into channels (${columns.join(', ')}) values (${columns.map((_, i) => `$${i + 1}`).join(', ')}) returning id, niche_id`,
+      Object.values(row),
+    );
+    return rows[0]!;
+  };
+  const today = async (tz: string) =>
+    (await db.pool.query<{ d: string }>(`select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as d`, [tz])).rows[0]!.d;
+  const statusPeriods = async (channelId: string) =>
+    (await db.pool.query<{ status: string; open: boolean }>(`select status, to_ts is null as open from channel_status_periods where channel_id = $1 order by from_ts, to_ts nulls last`, [channelId])).rows;
+
+  describe('kept by the channel triggers', () => {
+    it('a new channel opens its niche and status period, dated in its own timezone', async () => {
+      for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+        const c = await channel({ timezone: tz });
+        expect(await listNichePeriods(rw, c.id)).toEqual([{ nicheId: c.niche_id, fromDate: await today(tz), toDate: null }]);
+        expect(await statusPeriods(c.id)).toEqual([{ status: 'setup', open: true }]);
+      }
+    });
+
+    it('a niche change closes the open period and opens the next, in the same statement', async () => {
+      const c = await channel();
+      const next = await niche();
+      await updateChannelSettings(rw, c.id, { niche_id: next.id });
+      const d = await today('Asia/Ho_Chi_Minh');
+      expect(await listNichePeriods(rw, c.id)).toEqual([
+        { nicheId: c.niche_id, fromDate: d, toDate: d },
+        { nicheId: next.id, fromDate: d, toDate: null },
+      ]);
+    });
+
+    it('a change that keeps the niche, or touches other settings, writes no period', async () => {
+      const c = await channel();
+      await updateChannelSettings(rw, c.id, { niche_id: c.niche_id, posting_plan: { posts_per_day: 2, shorts_per_week: 1 } });
+      await updateChannelSettings(rw, c.id, { timezone: 'Europe/London' });
+      expect(await listNichePeriods(rw, c.id)).toHaveLength(1);
+    });
+
+    it('a pause and a resume are kept as status periods; paused time is its own row', async () => {
+      const c = await channel();
+      for (const status of ['active', 'paused', 'active']) await rw.query(`update channels set status = $2 where id = $1`, [c.id, status]);
+      expect(await statusPeriods(c.id)).toEqual([
+        { status: 'setup', open: false },
+        { status: 'active', open: false },
+        { status: 'paused', open: false },
+        { status: 'active', open: true },
+      ]);
+    });
+
+    it('BA AC 4: a niche change on channel A leaves channel B as it was', async () => {
+      const a = await channel();
+      const b = await channel({ niche_id: a.niche_id });
+      const before = { settings: await getChannel(rw, b.id), periods: await listNichePeriods(rw, b.id) };
+      await updateChannelSettings(rw, a.id, { niche_id: (await niche()).id, posting_plan: { posts_per_day: 3, shorts_per_week: 0 } });
+      expect({ settings: await getChannel(rw, b.id), periods: await listNichePeriods(rw, b.id) }).toEqual(before);
+      expect((await listNichePeriods(rw, a.id)).map((p) => p.toDate === null)).toEqual([false, true]);
+    });
+
+    it('BA AC 5: the last channel leaving a niche leaves the niche and its past days', async () => {
+      const c = await channel();
+      const old = c.niche_id;
+      await updateChannelSettings(rw, c.id, { niche_id: (await niche()).id });
+      expect((await rw.query(`select 1 from niches where id = $1`, [old])).rowCount).toBe(1);
+      expect((await rw.query(`select 1 from channels where niche_id = $1`, [old])).rowCount).toBe(0);
+      expect(await rw.query(`select to_date is not null as closed from channel_niche_periods where niche_id = $1`, [old])).toMatchObject({ rows: [{ closed: true }] });
+    });
+  });
+
+  describe('append-only', () => {
+    it('app_rw cannot delete, truncate or rewrite a period: 42501', async () => {
+      const c = await channel();
+      await updateChannelSettings(rw, c.id, { niche_id: (await niche()).id });
+      for (const sql of [
+        `delete from channel_niche_periods where channel_id = $1`,
+        `delete from channel_status_periods where channel_id = $1`,
+        `update channel_niche_periods set niche_id = (select id from niches limit 1) where channel_id = $1`,
+        `update channel_niche_periods set from_date = from_date - 30 where channel_id = $1`,
+        `update channel_status_periods set status = 'active' where channel_id = $1`,
+        `update channel_niche_periods set to_date = to_date + 1 where channel_id = $1 and to_date is not null`,
+        `update channel_niche_periods set to_date = null where channel_id = $1 and to_date is not null`,
+      ]) {
+        await expect(rw.query(sql, [c.id]), sql).rejects.toMatchObject({ code: DENIED });
+      }
+      for (const table of ['channel_niche_periods', 'channel_status_periods']) {
+        await expect(rw.query(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });
+      }
+    });
+
+    it('the owner (Directus logs in as it) is refused the same way', async () => {
+      const c = await channel();
+      await expect(db.pool.query(`delete from channel_niche_periods where channel_id = $1`, [c.id])).rejects.toMatchObject({ code: DENIED });
+      await expect(db.pool.query(`update channel_status_periods set from_ts = now() - interval '1 day' where channel_id = $1`, [c.id])).rejects.toMatchObject({ code: DENIED });
+      await expect(db.pool.query(`truncate channel_status_periods`)).rejects.toMatchObject({ code: DENIED });
+    });
+
+    it('closing the open period is the one update allowed, and only once', async () => {
+      const c = await channel();
+      await expect(rw.query(`update channel_niche_periods set to_date = from_date + 1 where channel_id = $1 and to_date is null`, [c.id])).resolves.toMatchObject({ rowCount: 1 });
+      await expect(rw.query(`update channel_niche_periods set to_date = from_date + 2 where channel_id = $1`, [c.id])).rejects.toMatchObject({ code: DENIED });
+    });
+
+    it('a channel has at most one open period of each kind, and a period ends after it starts', async () => {
+      const c = await channel();
+      await expect(rw.query(`insert into channel_niche_periods (channel_id, niche_id, from_date) values ($1, $2, current_date)`, [c.id, c.niche_id])).rejects.toMatchObject({
+        code: UNIQUE,
+        constraint: 'channel_niche_periods_one_open',
+      });
+      await expect(rw.query(`insert into channel_status_periods (channel_id, status, from_ts) values ($1, 'setup', now())`, [c.id])).rejects.toMatchObject({
+        code: UNIQUE,
+        constraint: 'channel_status_periods_one_open',
+      });
+      await expect(
+        rw.query(`insert into channel_niche_periods (channel_id, niche_id, from_date, to_date) values ($1, $2, current_date, current_date - 1)`, [c.id, c.niche_id]),
+      ).rejects.toMatchObject({ code: CHECK, constraint: 'channel_niche_periods_order' });
+      await expect(rw.query(`insert into channel_status_periods (channel_id, status, from_ts, to_ts) values ($1, 'gone', now(), now())`, [c.id])).rejects.toMatchObject({
+        code: CHECK,
+        constraint: 'channel_status_periods_status_known',
+      });
+    });
+  });
+
+  it('a timezone Postgres does not know is refused on insert and update (22023)', async () => {
+    await expect(channel({ timezone: 'Mars/Olympus' })).rejects.toMatchObject({ code: '22023' });
+    const c = await channel();
+    await expect(rw.query(`update channels set timezone = 'Asia/Saigonn' where id = $1`, [c.id])).rejects.toMatchObject({ code: '22023' });
+    await expect(rw.query(`update channels set timezone = 'Asia/Saigon' where id = $1`, [c.id])).resolves.toMatchObject({ rowCount: 1 });
+  });
+
+  describe('niches', () => {
+    it('a name differing only in case is a duplicate', async () => {
+      const name = `Home Cooking ${randomUUID()}`;
+      await niche(name);
+      await expect(niche(name.toLowerCase())).rejects.toBeInstanceOf(DuplicateNicheError);
+    });
+
+    it('no role can delete a niche, even one with no channel', async () => {
+      const n = await niche();
+      await expect(rw.query(`delete from niches where id = $1`, [n.id])).rejects.toMatchObject({ code: DENIED });
+      await expect(db.pool.query(`delete from niches where id = $1`, [n.id])).rejects.toMatchObject({ code: DENIED });
+    });
+  });
+
+  describe('updateChannelSettings', () => {
+    it('an unknown niche throws and writes nothing', async () => {
+      const c = await channel();
+      const before = await getChannel(rw, c.id);
+      await expect(updateChannelSettings(rw, c.id, { niche_id: randomUUID(), posting_plan: { posts_per_day: 0, shorts_per_week: 0 } })).rejects.toBeInstanceOf(UnknownNicheError);
+      expect(await getChannel(rw, c.id)).toEqual(before);
+      expect(await listNichePeriods(rw, c.id)).toHaveLength(1);
+    });
+
+    it('an unknown channel returns undefined', async () => {
+      await expect(updateChannelSettings(rw, randomUUID(), { language: 'en' })).resolves.toBeUndefined();
+    });
+  });
+});
