@@ -143,7 +143,8 @@ grants and are not restorable; `restore.sh` refuses them.
    object (`could not read the backup's table of contents`; check the key file, then try the previous backup by its
    object key instead of `latest`). A dump of any size passes the pre-check (nuoikenh#90).
 5. Start the stack (`docker compose up -d --wait`). `migrate` sees every migration as applied and sets the `app_rw`
-   password from `APP_DB_PASSWORD`; then `api` and `worker` log in as `app_rw`. Check `/healthz` and spot-check the
+   and `connector_rw` passwords from `APP_DB_PASSWORD` and `CONNECTOR_DB_PASSWORD`; then `api` and `worker` log in as
+   `app_rw`. The stored platform tokens open only with the same `TOKEN_KEK` as before the restore (§7). Check `/healthz` and spot-check the
    newest rows.
 6. Delete the key file. Record the drill: date, backup age, wall time, pass or fail.
 
@@ -170,3 +171,16 @@ the owner role (nuoikenh#78).
   every run) and `docker compose up -d --wait api worker`.
 - **Check:** `docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select usename, application_name
   from pg_stat_activity where datname = current_database()"` shows `app_rw` for `api` and `worker`.
+
+**The token login and key (nuoikenh#86, design #61 §2).** The worker's `tokens.check` and `tokens.refresh` log in as
+`connector_rw` (`CONNECTOR_DATABASE_URL`), the only login that may call `decrypt_token()`; `migrate` sets its password
+from `CONNECTOR_DB_PASSWORD` the same way, and refuses to run without it. Platform tokens are encrypted in Node with
+`TOKEN_KEK` (32 random bytes, base64, SOPS in production), which `api` and `worker` need and Postgres never sees.
+
+- **Notice:** `migrate` exits with `CONNECTOR_DB_PASSWORD is not set`; `worker` exits with `CONNECTOR_DATABASE_URL logs
+  in as …` or a refused `connector_rw` login; `api` or `worker` exits with `TOKEN_KEK must be 32 random bytes`; channels
+  show "access missing" with reason `token_undecryptable` after a key change.
+- **Do:** rotate `CONNECTOR_DB_PASSWORD` like `APP_DB_PASSWORD` above. Never change `TOKEN_KEK` alone: the tokens stored
+  under the old key stop opening. Until the `tokens.rewrap` job exists (design #61 §2), a new key means connecting each
+  channel again.
+- **Check:** the `pg_stat_activity` query above shows `connector_rw` for `worker` once a token job has run.

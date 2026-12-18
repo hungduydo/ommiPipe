@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import pg from 'pg';
-import { RUNTIME_ROLE, setRuntimePassword } from './login.js';
+import { CONNECTOR_ROLE, RUNTIME_ROLE, setLoginPassword, setRuntimePassword } from './login.js';
 import { runMigrations } from './migrate.js';
 
 /** The same image as docker-compose.yml, so tests run on the production extensions. */
@@ -24,13 +24,21 @@ export const TEST_RUNTIME_PASSWORD = 'app-rw-test-only';
  * Parallel test files share the cluster-wide `app_rw` role, so their ALTER ROLE can collide;
  * `setRuntimePassword` retries that (XX000). More attempts here, as many files start at once.
  */
-const setTestPassword = (pool: pg.Pool) => setRuntimePassword(pool, TEST_RUNTIME_PASSWORD, { attempts: 20 });
+const setTestPassword = async (pool: pg.Pool) => {
+  await setRuntimePassword(pool, TEST_RUNTIME_PASSWORD, { attempts: 20 });
+  await setLoginPassword(pool, CONNECTOR_ROLE, TEST_CONNECTOR_PASSWORD, { attempts: 20 });
+};
+
+/** The `connector_rw` password in test containers (nuoikenh#86); shared like the app_rw one. */
+export const TEST_CONNECTOR_PASSWORD = 'connector-rw-test-only';
 
 export interface TestDatabase {
   /** The owner (migration) login. */
   url: string;
   /** The same database as the `app_rw` login the api and worker use. Needs the migrations. */
   runtimeUrl: string;
+  /** The same database as `connector_rw`, the login of the worker's token jobs (nuoikenh#86). */
+  connectorUrl: string;
   pool: pg.Pool;
   /** Closes the pool and drops the database. */
   drop(): Promise<void>;
@@ -56,9 +64,13 @@ export async function createTestDatabase(adminUrl: string, options: { migrate?: 
   const runtimeUrl = new URL(url);
   runtimeUrl.username = RUNTIME_ROLE;
   runtimeUrl.password = TEST_RUNTIME_PASSWORD;
+  const connectorUrl = new URL(url);
+  connectorUrl.username = CONNECTOR_ROLE;
+  connectorUrl.password = TEST_CONNECTOR_PASSWORD;
   return {
     url: url.toString(),
     runtimeUrl: runtimeUrl.toString(),
+    connectorUrl: connectorUrl.toString(),
     pool,
     async drop() {
       await pool.end();

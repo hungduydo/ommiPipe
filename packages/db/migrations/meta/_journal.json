@@ -57,6 +57,13 @@
       "when": 1797746059902,
       "tag": "0007_channel_periods",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797746225502,
+      "tag": "0008_channel_tokens",
+      "breakpoints": true
     }
   ]
 }

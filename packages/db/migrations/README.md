@@ -47,3 +47,7 @@ checks the value first, with the same rules as `packages/domain/src/policy.ts`.
 `0007_channel_periods` (nuoikenh#84) holds `channel_niche_periods` and `channel_status_periods` (design #61 §2),
 kept by `SECURITY DEFINER` triggers on `channels` so the api and Directus record the same history; `app` only
 reads them, and both are append-only for every role except closing the open period. It also makes `channels.timezone` a zone Postgres knows.
+`0008_channel_tokens` (nuoikenh#86) holds `channel_tokens` (design #61 §2: the token envelope, encrypted in Node
+with `TOKEN_KEK`) and `oauth_state_uses` (the single-use OAuth state), the roles `connector`, `publisher` and the
+login `connector_rw`, and `decrypt_token()`, which only `connector` and `publisher` may execute. `app` may write the
+envelope but reads only its non-secret columns.

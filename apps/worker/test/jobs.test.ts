@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/node';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { logErrorReportingState } from '../src/error-reporting.js';
+import { loadWorkerEnv } from '../src/env.js';
 import { cronJobs, registerCronJobs } from '../src/jobs/register.js';
 import { retentionAudit, retentionJobs, toCronJob, type RetentionJob } from '../src/jobs/retention.js';
 import type { CronJob, JobContext } from '../src/jobs/types.js';
@@ -123,5 +124,22 @@ describe('error reporting (nuoikenh#80, AC6)', () => {
     log.mockClear();
     logErrorReportingState(log, true);
     expect(log).not.toHaveBeenCalled();
+  });
+});
+
+describe('worker env for the token jobs (nuoikenh#86)', () => {
+  const DATABASE_URL = 'postgres://app_rw:x@localhost:5432/nuoikenh';
+  const CONNECTOR_DATABASE_URL = 'postgres://connector_rw:x@localhost:5432/nuoikenh';
+  const TOKEN_KEK = Buffer.alloc(32, 7).toString('base64');
+
+  it('production needs TOKEN_KEK and CONNECTOR_DATABASE_URL', () => {
+    expect(() => loadWorkerEnv({ DATABASE_URL, NODE_ENV: 'production' })).toThrow(/TOKEN_KEK[\s\S]*CONNECTOR_DATABASE_URL/);
+    expect(loadWorkerEnv({ DATABASE_URL, NODE_ENV: 'production', TOKEN_KEK, CONNECTOR_DATABASE_URL })).toMatchObject({ CONNECTOR_DATABASE_URL });
+  });
+
+  it('outside production both are optional, and an app id still needs its secret', () => {
+    expect(loadWorkerEnv({ DATABASE_URL }).CONNECTOR_DATABASE_URL).toBeUndefined();
+    expect(() => loadWorkerEnv({ DATABASE_URL, THREADS_APP_ID: '1' })).toThrow(/THREADS_APP_SECRET/);
+    expect(() => loadWorkerEnv({ DATABASE_URL, CONNECTOR_DATABASE_URL: 'http://x' })).toThrow(/CONNECTOR_DATABASE_URL/);
   });
 });
