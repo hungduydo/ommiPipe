@@ -78,3 +78,10 @@ through `approve_voice_profile()` (SECURITY DEFINER; `app` has no UPDATE on stat
 It also adds the composite foreign key from `draft_revisions.voice_profile_id` to a profile of the same channel,
 and the policy key `ai_ism.en` (value schema `ai_ism_list`), seeded with the BA's 40 entries through
 `set_policy`.
+
+`0013_draft_state_machine` (nuoikenh#94, design #63 §1 and §5) adds `draft_transitions` (the pairs of the state
+diagram, read-only for `app`) and the `channel_drafts_guard` trigger. On every role's update it refuses a
+status pair that is not in the table, writes one `audit_log` row (`draft.transition`) per status change, and
+lets `current_revision` move only forward to the draft's latest revision. It also adds `set_review_mode()`,
+the only way to change `channels.review_mode`. Both functions are SECURITY DEFINER with `search_path`
+pinned (`pg_catalog` first, `pg_temp` last) and schema-qualified tables.

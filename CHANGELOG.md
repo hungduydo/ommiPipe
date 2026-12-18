@@ -28,6 +28,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `MVP_PLATFORMS` and `publishModeOf`. `packages/db`: `activateChannel`, a single statement that only updates
   while the checks still hold (still in `setup`, a usable token with the scopes), and `getActivationToken`.
   (nuoikenh#91)
+- `packages/db`: migration `0013_draft_state_machine` (design #63 §1, §5):
+  - `draft_transitions` and the `channel_drafts_guard` trigger: only the state diagram's pairs, for every role,
+    so a rejected draft never moves again; one `audit_log` row per status change, naming the actor the app
+    sets (`nuoikenh.actor_kind` / `nuoikenh.actor`) or the system;
+  - `current_revision` moves only forward, to the draft's latest revision;
+  - `set_review_mode()`: under a channel row lock it records the change, switches the mode and, for
+    `review_first`, moves unapproved scheduled drafts back to `awaiting_review`. 22023 if nothing changes.
+  `setReviewMode()` also cancels those drafts' pending `publish.dispatch` jobs in the same transaction.
+  (nuoikenh#94)
+- `apps/api`: `POST /channels/:id/review-mode` `{mode, reason}`. The reason is required (422), the owner comes
+  from `X-Actor`, and the same mode → 409 `mode_unchanged`. (nuoikenh#94)
 - `packages/db`: migration `0012_voice_profiles` with `voice_profiles` and the append-only
   `voice_profile_decisions` (design #19 §2):
   - at most one approved and one draft version per channel;

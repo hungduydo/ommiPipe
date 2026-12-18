@@ -1,9 +1,10 @@
-import type { DbHealth, SqlClient } from '@nuoikenh/db';
+import type { DbHealth, TransactionalDb } from '@nuoikenh/db';
 import Fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import { registerAuth } from './auth.js';
 import { registerActivationRoutes } from './routes/activation.js';
 import { registerChannelRoutes } from './routes/channels.js';
 import { registerOAuthRoutes, type OAuthDeps } from './routes/oauth.js';
+import { registerReviewModeRoutes } from './routes/review-mode.js';
 
 export interface AppDeps {
   checkDb: () => Promise<DbHealth>;
@@ -11,7 +12,7 @@ export interface AppDeps {
   serviceToken: string;
   logger?: FastifyServerOptions['logger'];
   /** The app_rw pool. Without it only /healthz is served (the unit tests of the health check). */
-  db?: SqlClient;
+  db?: TransactionalDb;
   /** Meta OAuth (nuoikenh#86). Without it the OAuth routes are not served. Needs `db`. */
   oauth?: OAuthDeps;
   /** The clock of the activation checks and `nurtured_from` (nuoikenh#91); tests pass a fake one. */
@@ -78,6 +79,7 @@ export function buildApp({ checkDb, serviceToken, logger = false, db, oauth, now
   if (db) registerChannelRoutes(app, db);
   if (db) registerActivationRoutes(app, db, now);
   if (db && oauth) registerOAuthRoutes(app, db, oauth);
+  if (db) registerReviewModeRoutes(app, db);
 
   return app;
 }
