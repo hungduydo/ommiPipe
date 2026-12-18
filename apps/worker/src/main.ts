@@ -1,7 +1,8 @@
 import { hostname } from 'node:os';
 import * as Sentry from '@sentry/node';
-import { checkDatabase, createPool } from '@nuoikenh/db';
+import { checkDatabase, createPool, DatabaseLoginError, waitForDatabaseLogin } from '@nuoikenh/db';
 import { PgBoss } from 'pg-boss';
+import { bossStorage } from './boss.js';
 import { createHealthServer, evaluateHealth, type Heartbeat } from './health.js';
 import { loadWorkerEnv } from './env.js';
 import { cronJobs, registerCronJobs } from './jobs/register.js';
@@ -14,6 +15,21 @@ const env = loadWorkerEnv();
 const pool = createPool(env.DATABASE_URL, {
   onError: (error) => log('error', 'idle database client error', { err: error.message }),
 });
+
+// Nothing uses the pool before the login is verified (nuoikenh#78, AC5). A refused login, the
+// owner role in production, or no database within 60 s stops the worker; Compose restarts it.
+try {
+  const login = await waitForDatabaseLogin(pool, {
+    restricted: env.NODE_ENV === 'production',
+    onRetry: (attempt, delayMs) => log('warn', 'database not reachable, login not verified yet', { attempt, delayMs }),
+  });
+  log('info', 'database login', { user: login.user });
+} catch (error) {
+  if (!(error instanceof DatabaseLoginError)) throw error;
+  log('error', error.message, { code: error.code });
+  await pool.end();
+  process.exit(1);
+}
 
 let last: Heartbeat | undefined;
 const beat = async () => {
@@ -28,8 +44,8 @@ const timer = setInterval(() => void beat(), env.HEARTBEAT_INTERVAL_MS);
 const server = createHealthServer(() => evaluateHealth(last, Date.now(), env.HEARTBEAT_INTERVAL_MS * 3));
 server.listen(env.HEALTH_PORT);
 
-// pg-boss keeps its own tables in the `pgboss` schema and migrates them on start.
-const boss = new PgBoss({ connectionString: env.DATABASE_URL, max: 5, instanceName: `worker-${hostname()}` });
+// pg-boss keeps its own tables in the `pgboss` schema and migrates them on start (see bossStorage).
+const boss = new PgBoss({ connectionString: env.DATABASE_URL, ...bossStorage, max: 5, instanceName: `worker-${hostname()}` });
 boss.on('error', (error) => {
   log('error', 'pg-boss error', { err: error.message });
   Sentry.captureException(error);

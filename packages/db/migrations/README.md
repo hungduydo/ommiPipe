@@ -8,7 +8,13 @@ Forward-only SQL, applied in order by `runMigrations()` (drizzle-orm's migrator;
 
 - Never edit a migration that has run anywhere outside a test container; add a new one.
 - Backward-compatible steps only: expand → backfill → contract, across two releases.
-- Run as the owner of the schema, never as `app`.
+- Run as the owner of the schema, never as `app` or `app_rw`. The owner must be able to act as `app_rw`
+  (`CREATE SCHEMA … AUTHORIZATION app_rw`); the Compose superuser can.
+
+**Roles** (0000, 0001): `app` holds the runtime grants and cannot log in. `app_rw` is the login of the api and
+worker: a member of `app` that owns only the `pgboss` schema. `migrate` sets its password from `APP_DB_PASSWORD`
+on every run. A new table gets its grants to `app` in its own migration: select and insert only, unless the
+Tech Lead agrees otherwise (`test/integration/privileges.test.ts`).
 
 **Adding a migration**
 
@@ -20,4 +26,5 @@ Forward-only SQL, applied in order by `runMigrations()` (drizzle-orm's migrator;
 3. `pnpm --filter @nuoikenh/db test` fails if `schema.ts` and the snapshots disagree.
    `pnpm --filter @nuoikenh/db test:integration` runs the migrations on a real Postgres. It needs Docker.
 
-`0000_cross_cutting` is migration 0001 of nuoikenh#71. Drizzle numbers files from 0000.
+`0000_cross_cutting` is migration 0001 of nuoikenh#71. Drizzle numbers files from 0000. `0001_runtime_role`
+(nuoikenh#78) is hand-written (`--custom`).

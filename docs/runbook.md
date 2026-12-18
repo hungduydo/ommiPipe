@@ -131,6 +131,10 @@ docker compose --profile backup logs --tail 5 backup
    It refuses a backup older than 24 h (exit 2). Add `--allow-stale` after `latest` only when that is the best
    backup there is, and write the data-loss window in the drill record.
 5. Start the stack (`docker compose up -d --wait`), check `/healthz`, and spot-check the newest rows.
+   Known gap since nuoikenh#78: the dump is taken with `--no-owner --no-privileges`, so the restored database has
+   no `app_rw` role, no `app` grants and a `pgboss` schema owned by the owner. `migrate` or the `api` and `worker`
+   then fail at start (they never fall back to the owner). Fixed by nuoikenh#79; until then the restore drill stops
+   at step 5.
 6. Delete the key file. Record the drill: date, backup age, wall time, pass or fail.
 
 **Lifecycle rule** (once per bucket): `docker compose --profile backup run --rm --no-deps backup apply-lifecycle.sh`
@@ -138,3 +142,17 @@ prints the active rule (expire `postgres/` after 30 days).
 
 **Automated check:** `ops/backup/test-roundtrip.sh` runs the whole path against the local stack (marker row → backup →
 restore into a separate empty Postgres → marker found, backup < 24 h old → lifecycle rule present).
+
+## 7. Database logins and the `app_rw` password
+
+`api` and `worker` log in as `app_rw`, a member of `app`, so they can only read, insert and call the
+`SECURITY DEFINER` functions; they own only the `pgboss` schema. The one-shot `migrate` service (and the backup) use
+the owner role (nuoikenh#78).
+
+- **Notice:** `api` or `worker` exits at start with `database login refused: password authentication failed for user
+  "app_rw"`, or with `refusing to run as database role …` when its `DATABASE_URL` points at the owner.
+- **Do (rotate or reset the password):** change `APP_DB_PASSWORD` (SOPS in production, `.env` locally; letters,
+  digits, `-` and `_` only, because it goes into a URL), then `docker compose run --rm migrate` (it sets the password on
+  every run) and `docker compose up -d --wait api worker`.
+- **Check:** `docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select usename, application_name
+  from pg_stat_activity where datname = current_database()"` shows `app_rw` for `api` and `worker`.
