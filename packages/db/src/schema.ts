@@ -19,6 +19,7 @@ import {
   pgEnum,
   pgTable,
   pgView,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -500,6 +501,20 @@ export const draftRevisions = pgTable(
     check('draft_revisions_media_item_ids_no_null', sql`array_position(media_item_ids, NULL) IS NULL`),
     notBlank('draft_revisions_created_by_not_blank', 'created_by'),
   ],
+);
+
+/**
+ * The draft state machine (nuoikenh#94, design #63 §1): the only status changes a draft may make. The
+ * `channel_drafts_guard` trigger refuses every other pair, for every role. `rejected` has no outgoing
+ * pair, so nothing brings a rejected draft back. Seeded by the migration; the app only reads it.
+ */
+export const draftTransitions = pgTable(
+  'draft_transitions',
+  {
+    fromStatus: draftStatus('from_status').notNull(),
+    toStatus: draftStatus('to_status').notNull(),
+  },
+  (t) => [primaryKey({ name: 'draft_transitions_pkey', columns: [t.fromStatus, t.toStatus] })],
 );
 
 /** Append-only. A decision names a revision that exists, of a draft of the same channel. */

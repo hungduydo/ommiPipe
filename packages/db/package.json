@@ -30,6 +30,7 @@
   "devDependencies": {
     "@testcontainers/postgresql": "12.2.2",
     "@types/pg": "8.23.1",
-    "drizzle-kit": "0.31.11"
+    "drizzle-kit": "0.31.11",
+    "pg-boss": "12.41.0"
   }
 }

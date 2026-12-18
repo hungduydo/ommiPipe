@@ -1,9 +1,12 @@
-import type { DbHealth } from '@nuoikenh/db';
+import type { DbHealth, TransactionalDb } from '@nuoikenh/db';
 import Fastify, { type FastifyServerOptions } from 'fastify';
+import { registerReviewModeRoutes } from './routes/review-mode.js';
 
 export interface AppDeps {
   checkDb: () => Promise<DbHealth>;
   logger?: FastifyServerOptions['logger'];
+  /** The app_rw pool. Without it only /healthz is served (the unit tests of the health check). */
+  db?: TransactionalDb;
 }
 
 export interface HealthBody {
@@ -12,7 +15,7 @@ export interface HealthBody {
   db: 'up' | 'down';
 }
 
-export function buildApp({ checkDb, logger = false }: AppDeps) {
+export function buildApp({ checkDb, logger = false, db }: AppDeps) {
   const app = Fastify({ logger });
 
   // 200 when the database answers, 503 otherwise. The failure reason is logged, not returned,
@@ -28,6 +31,8 @@ export function buildApp({ checkDb, logger = false }: AppDeps) {
     const body: HealthBody = { status: db.status === 'up' ? 'ok' : 'error', service: 'api', db: db.status };
     return reply.code(db.status === 'up' ? 200 : 503).send(body);
   });
+
+  if (db) registerReviewModeRoutes(app, db);
 
   return app;
 }

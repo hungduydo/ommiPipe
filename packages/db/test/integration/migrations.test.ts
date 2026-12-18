@@ -44,7 +44,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the sixteen tables, the view and the five functions on an empty database', async () => {
+  it('create the seventeen tables, the view and the seven functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -59,6 +59,7 @@ describe('migrations', () => {
       { table_name: 'core_contents', table_type: 'BASE TABLE' },
       { table_name: 'cost_ledger', table_type: 'BASE TABLE' },
       { table_name: 'draft_revisions', table_type: 'BASE TABLE' },
+      { table_name: 'draft_transitions', table_type: 'BASE TABLE' },
       { table_name: 'legal_holds', table_type: 'BASE TABLE' },
       { table_name: 'niches', table_type: 'BASE TABLE' },
       { table_name: 'platform_warnings', table_type: 'BASE TABLE' },
@@ -72,11 +73,14 @@ describe('migrations', () => {
       `select proname as name, prosecdef as secdef from pg_proc where pronamespace = 'public'::regnamespace order by 1`,
     );
     expect(functions.rows).toEqual([
+      // nuoikenh#94: both read and write tables the caller may not; search_path pinned (#84).
+      { name: 'channel_drafts_guard', secdef: true },
       { name: 'draft_revisions_same_platform_collision', secdef: false },
       { name: 'niches_never_deleted', secdef: false },
       { name: 'release_legal_hold', secdef: true },
       { name: 'retention_audit_purge', secdef: true },
       { name: 'set_policy', secdef: true },
+      { name: 'set_review_mode', secdef: true },
     ]);
   });
 
@@ -103,6 +107,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 4 });
+    expect(applied.rows[0]).toEqual({ n: 5 });
   });
 });
