@@ -39,7 +39,7 @@ Stop with `docker compose down` (add `-v` to delete the local data volumes).
 |---|---|---|---|
 | `api` | 3300 | Fastify; `POST /niches` and `PATCH /channels/:id` (channel settings), `GET /healthz`; OAuth callbacks and review endpoints come with #86 and #63 | `/healthz`: 200 with the DB up, 503 with it down |
 | `migrate` | — | One-shot, as the database owner: applies pending migrations and sets the `app_rw` password from `APP_DB_PASSWORD`, then exits; `api` and `worker` start after it succeeds and log in as `app_rw` | exit code 0 |
-| `worker` | — | pg-boss jobs: the `system.cron_check` sample (every minute) and the retention jobs (`retention.audit`, daily) | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
+| `worker` | — | pg-boss jobs: the `system.cron_check` sample (every minute), `schedule.plan` (a 5-minute sweep that plans each active channel's next 7 local days once per local day, from 00:05 in its zone) and the retention jobs (`retention.audit`, daily) | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
 | `postgres` | 5432 | PostgreSQL 16 + pgvector 0.8.7 | `pg_isready` |
 | `directus` | 8055 | Directus 11 on the same database; starts after `migrate` | `/server/health` |
 | `directus-setup` | — | One-shot: sets how Directus shows and edits niches and channels (`ops/directus/setup-collections.mjs`, metadata only), then exits | exit code 0 |

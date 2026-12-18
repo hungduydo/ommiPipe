@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@nuoikenh/db": "workspace:*",
+    "@nuoikenh/domain": "workspace:*",
     "@nuoikenh/shared": "workspace:*",
     "@sentry/node": "11.23.0",
     "pg-boss": "12.41.0",

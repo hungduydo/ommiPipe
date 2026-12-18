@@ -63,6 +63,9 @@ importers:
       '@nuoikenh/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@nuoikenh/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@nuoikenh/shared':
         specifier: workspace:*
         version: link:../../packages/shared

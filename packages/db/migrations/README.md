@@ -36,3 +36,9 @@ on `draft_revisions` (§10.2).
 `0004_channel_periods` (nuoikenh#84) holds `channel_niche_periods` and `channel_status_periods` (design #61 §2),
 kept by `SECURITY DEFINER` triggers on `channels` so the api and Directus record the same history; `app` only
 reads them, and both are append-only for every role except closing the open period. It also makes `channels.timezone` a zone Postgres knows.
+`0005_schedule` (nuoikenh#85) holds `schedule_slots` and `schedule_runs` (design #61 §5): the slots
+`schedule.plan` creates for the next 7 local days, and one run row per channel and local day. `app` selects and
+inserts only. Every draft sits in a slot (`channel_drafts_slot_fk`). A change of a channel's plan, status or timezone fires
+the `SECURITY DEFINER` trigger `channels_prune_slots`: `prune_empty_slots()` removes the future slots that hold no
+draft and queues the channel in `schedule_replans`, which the next sweep refills and clears (`app` may delete there
+only).

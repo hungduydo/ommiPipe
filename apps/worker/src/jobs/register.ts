@@ -2,9 +2,10 @@ import type { PgBoss } from 'pg-boss';
 import type { JobContext, CronJob } from './types.js';
 import { cronCheckJob } from './system.js';
 import { retentionJobs, toCronJob } from './retention.js';
+import { schedulePlanJob } from './schedule.js';
 
 /** Every cron job the worker runs. */
-export const cronJobs: CronJob[] = [cronCheckJob, ...retentionJobs.map(toCronJob)];
+export const cronJobs: CronJob[] = [cronCheckJob, schedulePlanJob, ...retentionJobs.map(toCronJob)];
 
 /**
  * Creates each job's queue, schedules it and starts a handler. Safe to run on every worker at
