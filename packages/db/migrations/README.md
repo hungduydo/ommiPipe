@@ -33,3 +33,9 @@ Tech Lead agrees otherwise (`test/integration/privileges.test.ts`).
 drafts, revisions and review decisions (data-model §10.1), the foreign keys from `audit_log` and `cost_ledger`
 to `channels`, the trigger that keeps niches from being deleted (D29), and the same-platform collision trigger
 on `draft_revisions` (§10.2).
+`0004_draft_state_machine` (nuoikenh#94, design #63 §1 and §5) adds `draft_transitions` (the pairs of the state
+diagram, read-only for `app`) and the `channel_drafts_guard` trigger. On every role's update it refuses a
+status pair that is not in the table, writes one `audit_log` row (`draft.transition`) per status change, and
+lets `current_revision` move only forward to the draft's latest revision. It also adds `set_review_mode()`,
+the only way to change `channels.review_mode`. Both functions are SECURITY DEFINER with `search_path`
+pinned (`pg_catalog` first, `pg_temp` last) and schema-qualified tables.

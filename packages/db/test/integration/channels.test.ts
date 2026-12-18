@@ -314,6 +314,8 @@ describe('channels, core content and drafts (nuoikenh#74)', () => {
       await db.pool.query('update channel_drafts set current_revision = 2 where id = $1', [da.id]);
       await expect(revision(await draft(b.id, ccv.id), 'first wording')).resolves.toBeDefined();
       await expect(revision(await draft(b.id, ccv.id), 'second wording')).rejects.toMatchObject(COLLISION);
+      // Through review: the state machine (nuoikenh#94) has no drafting → rejected.
+      await db.pool.query(`update channel_drafts set status = 'awaiting_review' where id = $1`, [da.id]);
       await db.pool.query(`update channel_drafts set status = 'rejected' where id = $1`, [da.id]);
       await expect(revision(await draft(c.id, ccv.id), 'second wording')).resolves.toBeDefined();
     });
