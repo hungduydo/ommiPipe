@@ -34,5 +34,5 @@ drafts, revisions and review decisions (data-model §10.1), the foreign keys fro
 to `channels`, the trigger that keeps niches from being deleted (D29), and the same-platform collision trigger
 on `draft_revisions` (§10.2).
 `0004_channel_periods` (nuoikenh#84) holds `channel_niche_periods` and `channel_status_periods` (design #61 §2),
-kept by triggers on `channels` so the api and Directus record the same history; both are append-only for every
-role except closing the open period. It also makes `channels.timezone` a zone Postgres knows.
+kept by `SECURITY DEFINER` triggers on `channels` so the api and Directus record the same history; `app` only
+reads them, and both are append-only for every role except closing the open period. It also makes `channels.timezone` a zone Postgres knows.

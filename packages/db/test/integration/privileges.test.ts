@@ -27,9 +27,6 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channels.status UPDATE',
   'channels.timezone UPDATE',
   'channels.token_ref UPDATE',
-  // Closing the open niche or status period when a channel changes (#84); a trigger allows nothing else.
-  'channel_niche_periods.to_date UPDATE',
-  'channel_status_periods.to_ts UPDATE',
 ];
 
 /** The tables of nuoikenh#74: `app` reads and inserts in each. */
@@ -43,10 +40,10 @@ const SLICE_A2_TABLES = [
   'channel_drafts',
   'draft_revisions',
   'review_decisions',
-  // nuoikenh#84
-  'channel_niche_periods',
-  'channel_status_periods',
 ];
+
+/** nuoikenh#84: written only by the SECURITY DEFINER triggers on `channels`; `app` only reads them. */
+const READ_ONLY_TABLES = ['channel_niche_periods', 'channel_status_periods'];
 
 describe('the app role', () => {
   let db: TestDatabase;
@@ -131,6 +128,16 @@ describe('the app role', () => {
     await expect(asApp(`update ${table} set id = id`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });
+  });
+
+  it.each(READ_ONLY_TABLES)('only reads %s (nuoikenh#84)', async (table) => {
+    const { rows } = await db.pool.query<{ privilege: string }>(
+      `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = $1 order by 1`,
+      [table],
+    );
+    expect(rows.map((r) => r.privilege)).toEqual(['SELECT']);
+    const columns = await db.pool.query(`select 1 from information_schema.column_privileges where grantee = 'app' and table_name = $1 and privilege_type <> 'SELECT'`, [table]);
+    expect(columns.rowCount).toBe(0);
   });
 
   it('owns nothing, so it cannot drop or change any object', async () => {

@@ -131,26 +131,40 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
       await expect(db.pool.query(`truncate channel_status_periods`)).rejects.toMatchObject({ code: DENIED });
     });
 
-    it('closing the open period is the one update allowed, and only once', async () => {
+    it('app_rw only reads: inserting a period or closing the open one directly gets 42501 (TL review)', async () => {
       const c = await channel();
-      await expect(rw.query(`update channel_niche_periods set to_date = from_date + 1 where channel_id = $1 and to_date is null`, [c.id])).resolves.toMatchObject({ rowCount: 1 });
-      await expect(rw.query(`update channel_niche_periods set to_date = from_date + 2 where channel_id = $1`, [c.id])).rejects.toMatchObject({ code: DENIED });
+      const before = { niche: await listNichePeriods(rw, c.id), status: await statusPeriods(c.id) };
+      for (const sql of [
+        `insert into channel_niche_periods (channel_id, niche_id, from_date, to_date) values ($1, (select niche_id from channels where id = $1), current_date - 30, current_date - 20)`,
+        `insert into channel_status_periods (channel_id, status, from_ts, to_ts) values ($1, 'active', now() - interval '30 days', now() - interval '20 days')`,
+        `update channel_niche_periods set to_date = from_date where channel_id = $1 and to_date is null`,
+        `update channel_status_periods set to_ts = now() where channel_id = $1 and to_ts is null`,
+      ]) {
+        await expect(rw.query(sql, [c.id]), sql).rejects.toMatchObject({ code: DENIED });
+      }
+      expect({ niche: await listNichePeriods(rw, c.id), status: await statusPeriods(c.id) }).toEqual(before);
+    });
+
+    it('for the owner, closing the open period is the one update allowed, and only once', async () => {
+      const c = await channel();
+      await expect(db.pool.query(`update channel_niche_periods set to_date = from_date + 1 where channel_id = $1 and to_date is null`, [c.id])).resolves.toMatchObject({ rowCount: 1 });
+      await expect(db.pool.query(`update channel_niche_periods set to_date = from_date + 2 where channel_id = $1`, [c.id])).rejects.toMatchObject({ code: DENIED });
     });
 
     it('a channel has at most one open period of each kind, and a period ends after it starts', async () => {
       const c = await channel();
-      await expect(rw.query(`insert into channel_niche_periods (channel_id, niche_id, from_date) values ($1, $2, current_date)`, [c.id, c.niche_id])).rejects.toMatchObject({
+      await expect(db.pool.query(`insert into channel_niche_periods (channel_id, niche_id, from_date) values ($1, $2, current_date)`, [c.id, c.niche_id])).rejects.toMatchObject({
         code: UNIQUE,
         constraint: 'channel_niche_periods_one_open',
       });
-      await expect(rw.query(`insert into channel_status_periods (channel_id, status, from_ts) values ($1, 'setup', now())`, [c.id])).rejects.toMatchObject({
+      await expect(db.pool.query(`insert into channel_status_periods (channel_id, status, from_ts) values ($1, 'setup', now())`, [c.id])).rejects.toMatchObject({
         code: UNIQUE,
         constraint: 'channel_status_periods_one_open',
       });
       await expect(
-        rw.query(`insert into channel_niche_periods (channel_id, niche_id, from_date, to_date) values ($1, $2, current_date, current_date - 1)`, [c.id, c.niche_id]),
+        db.pool.query(`insert into channel_niche_periods (channel_id, niche_id, from_date, to_date) values ($1, $2, current_date, current_date - 1)`, [c.id, c.niche_id]),
       ).rejects.toMatchObject({ code: CHECK, constraint: 'channel_niche_periods_order' });
-      await expect(rw.query(`insert into channel_status_periods (channel_id, status, from_ts, to_ts) values ($1, 'gone', now(), now())`, [c.id])).rejects.toMatchObject({
+      await expect(db.pool.query(`insert into channel_status_periods (channel_id, status, from_ts, to_ts) values ($1, 'gone', now(), now())`, [c.id])).rejects.toMatchObject({
         code: CHECK,
         constraint: 'channel_status_periods_status_known',
       });
