@@ -2,8 +2,9 @@
 -- cannot store, say, retention.audit_months = 1 and stop the purge. The rules are the zod schemas in
 -- packages/domain/src/policy.ts; test/integration/policy-value.test.ts runs one case table through both.
 --   cosine: a JSON number from 0 to 1.
---   days, months: a JSON number with no fractional part, from 1 to 2147483647 (the purge reads an integer).
---   retention.audit_months: at least 24 (NFR row 11, the purge's floor).
+--   days: a JSON number with no fractional part, from 1 to 730 (two years; PO on nuoikenh#80).
+--   months: a JSON number with no fractional part, from 1 to 120 (ten years; PO on nuoikenh#80).
+--   retention.audit_months: at least 24 (NFR row 11, the purge's floor), so 24 to 120.
 --   anything else, JSON null or SQL NULL: refused.
 -- plpgsql rather than SQL: a SQL function is inlined, and the planner can fold the numeric cast of a
 -- JSON string before the type test, raising a cast error instead of returning false.
@@ -22,8 +23,10 @@ BEGIN
   v := (p_value #>> '{}')::numeric;
   IF p_schema = 'cosine' THEN
     IF v < 0 OR v > 1 THEN RETURN false; END IF;
-  ELSIF p_schema IN ('days', 'months') THEN
-    IF v <> trunc(v) OR v < 1 OR v > 2147483647 THEN RETURN false; END IF;
+  ELSIF p_schema = 'days' THEN
+    IF v <> trunc(v) OR v < 1 OR v > 730 THEN RETURN false; END IF;
+  ELSIF p_schema = 'months' THEN
+    IF v <> trunc(v) OR v < 1 OR v > 120 THEN RETURN false; END IF;
   ELSE
     RETURN false;
   END IF;

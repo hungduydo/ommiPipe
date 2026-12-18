@@ -9,8 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 
 - `packages/db`: migration `0006_policy_value_check` adds `policy_value_ok()`, and `set_policy` now refuses a value
-  the app would refuse, with `22023` naming the key: a cosine outside 0–1, days or months that are not a whole
-  number from 1, `retention.audit_months` under 24 (NFR row 11), JSON or SQL null, any other JSON type, and any
+  the app would refuse, with `22023` naming the key: a cosine outside 0–1, days that are not a whole number from 1
+  to 730, months that are not a whole number from 1 to 120, `retention.audit_months` under 24 (NFR row 11), JSON or SQL null, any other JSON type, and any
   unknown `value_schema`. A whole number written as `24.0` is stored as `24`. The migration stops if a current
   value breaks these rules. (nuoikenh#80)
 - `apps/worker`: a failed job run is reported to Sentry, tagged with the job name, as well as logged, so a stopped

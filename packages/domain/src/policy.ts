@@ -1,8 +1,5 @@
 import { z } from 'zod';
 
-/** The largest whole number a policy holds: the purge reads it as a Postgres `integer`. */
-export const POLICY_INT_MAX = 2_147_483_647;
-
 /**
  * Zod schemas for `policy_config` values, by the name stored in `policy_keys.value_schema`
  * (data-model.md §11). The app validates a value here before it calls `set_policy`, and the database
@@ -12,10 +9,10 @@ export const POLICY_INT_MAX = 2_147_483_647;
 export const policyValueSchemas = {
   /** A cosine-similarity threshold. */
   cosine: z.number().min(0).max(1),
-  /** A whole number of days, at least one. */
-  days: z.number().int().min(1).max(POLICY_INT_MAX),
-  /** A whole number of months, at least one. */
-  months: z.number().int().min(1).max(POLICY_INT_MAX),
+  /** A whole number of days, from 1 to 730 (two years; PO on nuoikenh#80). */
+  days: z.number().int().min(1).max(730),
+  /** A whole number of months, from 1 to 120 (ten years; PO on nuoikenh#80). */
+  months: z.number().int().min(1).max(120),
 } as const satisfies Record<string, z.ZodType>;
 
 /**

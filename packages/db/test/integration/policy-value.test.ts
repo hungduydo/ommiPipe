@@ -39,12 +39,14 @@ describe('set_policy value check (nuoikenh#80)', () => {
       ['retention.audit_months', '1', 'below the 24-month floor'],
       ['retention.audit_months', '23', 'one below the floor'],
       ['retention.audit_months', '23.5', 'not a whole number'],
+      ['retention.audit_months', '121', 'over the 120-month limit'],
       ['dedupe.source_near_duplicate', '"0.9"', 'a JSON string'],
       ['collision.same_platform', '1.5', 'above 1'],
       ['history.channel_repeat', '-0.1', 'below 0'],
       ['history.window_days', '0', 'below 1'],
       ['history.window_days', '7.5', 'not a whole number'],
       ['history.window_days', '"90"', 'a JSON string'],
+      ['history.window_days', '731', 'over the 730-day limit'],
       ['history.window_days', '2147483648', 'over the integer range the purge reads'],
       ['collision.band_low', 'true', 'a boolean'],
       ['collision.band_low', '[0.5]', 'an array'],
@@ -68,11 +70,12 @@ describe('set_policy value check (nuoikenh#80)', () => {
     it.each([
       ['retention.audit_months', '24', 24],
       ['retention.audit_months', '36', 36],
+      ['retention.audit_months', '120', 120],
       ['collision.same_platform', '0', 0],
       ['collision.same_platform', '1', 1],
       ['collision.same_platform', '0.84', 0.84],
       ['history.window_days', '1', 1],
-      ['history.window_days', '2147483647', 2147483647],
+      ['history.window_days', '730', 730],
     ])('%s = %s', async (key, value, stored) => {
       const before = await state(key);
       const { rows } = await setPolicy(key, value);
@@ -143,9 +146,12 @@ describe('set_policy value check (nuoikenh#80)', () => {
       ['retention.audit_months', 'months', '2.4e1', true],
       ['retention.audit_months', 'months', '"24"', false],
       ['retention.audit_months', 'months', '120', true],
+      ['retention.audit_months', 'months', '121', false],
+      ['retention.audit_months', 'months', '120.0', true],
       // a months key without a floor
       ['other.months', 'months', '1', true],
       ['other.months', 'months', '0', false],
+      ['other.months', 'months', '121', false],
       // cosine
       ['dedupe.source_near_duplicate', 'cosine', '"0.9"', false],
       ['collision.same_platform', 'cosine', '1.5', false],
@@ -160,7 +166,8 @@ describe('set_policy value check (nuoikenh#80)', () => {
       ['history.window_days', 'days', '7.5', false],
       ['history.window_days', 'days', '1', true],
       ['history.window_days', 'days', '90.0', true],
-      ['history.window_days', 'days', '2147483647', true],
+      ['history.window_days', 'days', '730', true],
+      ['history.window_days', 'days', '731', false],
       ['history.window_days', 'days', '2147483648', false],
       ['history.window_days', 'days', '1e400', false],
       // not numbers at all

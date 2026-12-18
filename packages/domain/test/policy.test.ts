@@ -38,8 +38,10 @@ describe('parsePolicyValue', () => {
     expect(parsePolicyValue('other.months', 'months', 1)).toBe(1);
   });
 
-  it('caps whole numbers at the Postgres integer maximum', () => {
-    expect(parsePolicyValue('history.window_days', 'days', 2_147_483_647)).toBe(2_147_483_647);
-    expect(() => parsePolicyValue('history.window_days', 'days', 2_147_483_648)).toThrow(PolicyValueError);
+  it('caps days at 730 and months at 120 (PO ruling on nuoikenh#80)', () => {
+    expect(parsePolicyValue('history.window_days', 'days', 730)).toBe(730);
+    expect(() => parsePolicyValue('history.window_days', 'days', 731)).toThrow(PolicyValueError);
+    expect(parsePolicyValue('retention.audit_months', 'months', 120)).toBe(120);
+    expect(() => parsePolicyValue('retention.audit_months', 'months', 121)).toThrow(PolicyValueError);
   });
 });
