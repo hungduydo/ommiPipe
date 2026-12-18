@@ -66,6 +66,9 @@ describe('migrations', () => {
       { table_name: 'policy_config', table_type: 'BASE TABLE' },
       { table_name: 'policy_config_current', table_type: 'VIEW' },
       { table_name: 'policy_keys', table_type: 'BASE TABLE' },
+      { table_name: 'publication_events', table_type: 'BASE TABLE' },
+      { table_name: 'publications', table_type: 'BASE TABLE' },
+      { table_name: 'publish_attempts', table_type: 'BASE TABLE' },
       { table_name: 'review_decisions', table_type: 'BASE TABLE' },
       { table_name: 'rights_decisions', table_type: 'BASE TABLE' },
       { table_name: 'sources', table_type: 'BASE TABLE' },
@@ -77,6 +80,8 @@ describe('migrations', () => {
       { name: 'draft_revisions_same_platform_collision', secdef: false },
       { name: 'eligibility', secdef: false },
       { name: 'niches_never_deleted', secdef: false },
+      { name: 'publications_deleted_once', secdef: false },
+      { name: 'publish_attempts_transition', secdef: false },
       { name: 'release_legal_hold', secdef: true },
       { name: 'retention_audit_purge', secdef: true },
       { name: 'revoke_consent', secdef: true },
@@ -108,6 +113,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 5 });
+    expect(applied.rows[0]).toEqual({ n: 6 });
   });
 });

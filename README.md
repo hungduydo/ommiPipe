@@ -39,7 +39,7 @@ Stop with `docker compose down` (add `-v` to delete the local data volumes).
 |---|---|---|---|
 | `api` | 3300 | Fastify; OAuth callbacks, review endpoints, `GET /healthz` | `/healthz`: 200 with the DB up, 503 with it down |
 | `migrate` | — | One-shot, as the database owner: applies pending migrations and sets the `app_rw` password from `APP_DB_PASSWORD`, then exits; `api` and `worker` start after it succeeds and log in as `app_rw` | exit code 0 |
-| `worker` | — | pg-boss jobs: the `system.cron_check` sample (every minute) and the retention jobs (`retention.audit`, daily) | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
+| `worker` | — | pg-boss jobs: the `system.cron_check` sample (every minute), the retention jobs (`retention.audit`, daily) and `publish.reconcile` (looks for an uncertain post at +2, +10 and +60 min, `RECONCILE_DELAYS_SECONDS`) | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
 | `postgres` | 5432 | PostgreSQL 16 + pgvector 0.8.7 | `pg_isready` |
 | `directus` | 8055 | Directus 11 on the same database | `/server/health` |
 | `crawl4ai` | 11235 | Crawl4AI 0.9.6, fetches source pages | `/health` |

@@ -27,6 +27,14 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channels.status UPDATE',
   'channels.timezone UPDATE',
   'channels.token_ref UPDATE',
+  // An attempt's outcome moves only as the publish_attempts_transition trigger allows (#82, §5).
+  'publish_attempts.error UPDATE',
+  'publish_attempts.escalated_at UPDATE',
+  'publish_attempts.external_id UPDATE',
+  'publish_attempts.finished_at UPDATE',
+  'publish_attempts.outcome UPDATE',
+  // Set once, after a deletion_confirmed event (publications_deleted_once, #82, §5).
+  'publications.deleted_at UPDATE',
 ];
 
 /** The tables of nuoikenh#74 and #81: `app` reads and inserts in each. */
@@ -42,6 +50,9 @@ const SLICE_A2_TABLES = [
   'review_decisions',
   'rights_decisions', // nuoikenh#81
   'consents', // nuoikenh#81; revoked only through revoke_consent()
+  'publish_attempts', // nuoikenh#82; inserted without the outcome columns
+  'publications', // nuoikenh#82
+  'publication_events', // nuoikenh#82
 ];
 
 describe('the app role', () => {
@@ -117,13 +128,14 @@ describe('the app role', () => {
     expect(rows.map((r) => r.grant)).toEqual([...APP_MAY_CHANGE].sort());
   });
 
-  it.each(SLICE_A2_TABLES)('reads and inserts %s, but cannot update its id or delete (nuoikenh#74, #81)', async (table) => {
+  it.each(SLICE_A2_TABLES)('reads and inserts %s, but cannot update its id or delete (nuoikenh#74, #81, #82)', async (table) => {
     const { rows } = await db.pool.query<{ privilege: string }>(
       `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = $1 order by 1`,
       [table],
     );
-    // channels: insert is granted per column, without review_mode (see the test below).
-    expect(rows.map((r) => r.privilege)).toEqual(table === 'channels' ? ['SELECT'] : ['INSERT', 'SELECT']);
+    // channels and publish_attempts: insert is granted per column (without review_mode, and without the
+    // outcome columns, so an attempt always starts pending).
+    expect(rows.map((r) => r.privilege)).toEqual(['channels', 'publish_attempts'].includes(table) ? ['SELECT'] : ['INSERT', 'SELECT']);
     await expect(asApp(`update ${table} set id = id`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });

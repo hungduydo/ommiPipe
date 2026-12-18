@@ -36,3 +36,7 @@ on `draft_revisions` (§10.2).
 `0004_rights_eligibility` (nuoikenh#81) holds the append-only `rights_decisions` and `consents` (data-model §3), the
 `eligibility()` function of §4 without brand, atoms or review level (`checkEligibility()` in `src/eligibility.ts`),
 and `revoke_consent()`, the only change `app` can make to a consent.
+`0005_publications` (nuoikenh#82) holds `publish_attempts`, `publications` and `publication_events` (data-model §5,
+§10.1): one live attempt per draft, revision and body, outcome moves checked by a trigger, a publication counted once
+per channel and post id, and `deleted_at` set once and only after a `deletion_confirmed` event. Functions in
+`src/publish.ts`.
