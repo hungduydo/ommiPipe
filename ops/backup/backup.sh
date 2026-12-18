@@ -14,7 +14,10 @@ trap 'rm -rf -- "$work"' EXIT
 recipients=()
 for r in $BACKUP_AGE_RECIPIENTS; do recipients+=(-r "$r"); done
 
-pg_dump --format=custom --no-owner --no-privileges --dbname="$DATABASE_URL" | age "${recipients[@]}" -o "$work/dump.age"
+# Owners and grants are kept (nuoikenh#79): the restored database must give `app` and `app_rw` the same
+# rights, and `pgboss` the same owner. Run as the owner role (a superuser in Compose), which can read
+# every schema, `pgboss` included.
+pg_dump --format=custom --dbname="$DATABASE_URL" | age "${recipients[@]}" -o "$work/dump.age"
 size="$(stat -c %s "$work/dump.age")"
 [ "$size" -gt 0 ] || { log error "empty backup file"; exit 1; }
 

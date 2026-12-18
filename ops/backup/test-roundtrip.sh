@@ -1,47 +1,162 @@
 #!/usr/bin/env bash
-# End-to-end check of the backup AC (nuoikenh#72), run from the repo root against the local stack:
-#   1. write a marker row, 2. back up (encrypted) to MinIO, 3. restore the newest backup into a
-#   separate, empty Postgres ("second machine"), 4. the marker is there and the backup is < 24 h old,
-#   5. the 30-day lifecycle rule is on the bucket. Cleans up after itself.
+# End-to-end check of backup and restore (nuoikenh#72, extended by nuoikenh#79 AC1–AC8), run from any
+# directory. It uses its own Compose project and ports, so it never touches the default local stack:
+#   source: migrations, the vector extension (with a comment), one audit row, one marker row, one pg-boss
+#   job sent as app_rw
+#   → encrypted backup to MinIO → restore into a fresh Postgres ("second machine", same owner name)
+#   → AC1 roles, grants and rows · AC2 migrate · AC3 app_rw cannot update audit_log, can insert
+#   · AC4 pgboss owned by app_rw · AC5 pg-boss starts as app_rw and finds the job
+#   → a restore into the now non-empty database is refused (exit 3) and changes nothing
+#   → AC6 same cluster (roles already there), database dropped and created again: restore, same checks
+#   → AC7 a target with another owner name: restore.sh stops (exit 3) and leaves it untouched
+#   → the 30-day lifecycle rule is on the bucket.
+# Exits 0 only if every check passes. Cleans up after itself.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+
+export COMPOSE_PROJECT_NAME=nk-roundtrip
+export POSTGRES_HOST_PORT=55490 API_HOST_PORT=33390 MINIO_HOST_PORT=59090 MINIO_CONSOLE_HOST_PORT=59091
+export APP_DB_PASSWORD=roundtrip-only-app-pw # throwaway test value
 compose=(docker compose --profile backup)
-second=nuoikenh-restore-check
+network="${COMPOSE_PROJECT_NAME}_default"
+target=nk-roundtrip-target
+other=nk-roundtrip-other-owner
 keys="$(mktemp -d)"
 cleanup() {
-  docker rm -f "$second" >/dev/null 2>&1 || true
-  "${compose[@]}" exec -T postgres psql -U nuoikenh -d nuoikenh -qc 'drop table if exists backup_check' >/dev/null 2>&1 || true
+  docker rm -f "$target" "$other" >/dev/null 2>&1 || true
+  "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf -- "$keys"
 }
 trap cleanup EXIT
 
-"${compose[@]}" build backup >/dev/null
+fail() { echo "FAIL: $*"; exit 1; }
+ok() { echo "ok: $*"; }
+quiet() { "$@" >/dev/null 2>&1; }
+
+# pg-boss as app_rw, the way the worker runs it (schema pgboss, which it must not create).
+pgboss_js='
+import { PgBoss } from "pg-boss";
+const boss = new PgBoss({ connectionString: process.env.CHECK_URL, schema: "pgboss", createSchema: false, supervise: false, schedule: false });
+boss.on("error", (e) => { console.error(e.message); process.exitCode = 1; });
+await boss.start();
+if (process.env.MODE === "send") {
+  await boss.createQueue("backup.check");
+  console.log(await boss.send("backup.check", { marker: process.env.MARKER }));
+} else {
+  const job = await boss.getJobById("backup.check", process.env.JOB_ID);
+  if (job) console.log("found " + job.id); else { console.error("job not found"); process.exitCode = 1; }
+}
+await boss.stop({ graceful: false, timeout: 1000 });
+'
+pgboss() { # MODE URL [JOB_ID]
+  "${compose[@]}" run --rm --no-deps -T -w /repo/apps/worker -e MODE="$1" -e CHECK_URL="$2" -e JOB_ID="${3:-}" -e MARKER="$marker" \
+    worker node --input-type=module -e "$pgboss_js" 2>/dev/null | tail -n 1
+}
+start_target() { # NAME OWNER
+  docker run -d --name "$1" --network "$network" -e POSTGRES_USER="$2" -e POSTGRES_PASSWORD=restore -e POSTGRES_DB=restored \
+    pgvector/pgvector:0.8.7-pg16-bookworm >/dev/null
+  until docker exec "$1" pg_isready -U "$2" -d restored >/dev/null 2>&1; do sleep 1; done
+  sleep 1 # the image restarts the server once after init
+  until docker exec "$1" pg_isready -U "$2" -d restored >/dev/null 2>&1; do sleep 1; done
+}
+restore() { # TARGET_URL
+  "${compose[@]}" run --rm --no-deps -v "$keys:/keys:ro" -e BACKUP_AGE_IDENTITY_FILE=/keys/id.txt -e TARGET_DATABASE_URL="$1" \
+    backup restore.sh latest
+}
+q() { docker exec "$target" psql -U nuoikenh -d restored -XtAc "$1"; }
+as_app_rw() { docker exec -e PGPASSWORD="$APP_DB_PASSWORD" "$target" psql -h 127.0.0.1 -U app_rw -d restored -XtA -v VERBOSITY=verbose -c "$1"; }
+
+# --- Source ---------------------------------------------------------------------------------------
+"${compose[@]}" build backup migrate >/dev/null
 "${compose[@]}" up -d --wait postgres minio >/dev/null
+quiet "${compose[@]}" run --rm migrate || fail "migrate on the source"
 
 docker run --rm -v "$keys:/k" --user "$(id -u):$(id -g)" nuoikenh-backup:local age-keygen -o /k/id.txt 2>/dev/null
-chmod 644 "$keys/id.txt"  # throwaway test key; the restore runs as the postgres user
+chmod 644 "$keys/id.txt" # throwaway test key; the restore runs as the postgres user
 recipient="$(grep -o 'age1[0-9a-z]*' "$keys/id.txt")"
 
 marker="check-$(date -u +%s)"
-"${compose[@]}" exec -T postgres psql -U nuoikenh -d nuoikenh -qc \
-  "create table if not exists backup_check (marker text primary key, at timestamptz default now()); insert into backup_check (marker) values ('$marker');"
+"${compose[@]}" exec -T postgres psql -U nuoikenh -d nuoikenh -qXc \
+  "create extension if not exists vector; comment on extension vector is 'pgvector, as the schema cards will use';
+   create table backup_check (marker text primary key, at timestamptz default now()); insert into backup_check (marker) values ('$marker');
+   insert into audit_log (actor_kind, actor, action, subject_type) values ('system', 'roundtrip', 'backup.check.$marker', 'test');"
+job_id="$(pgboss send "postgres://app_rw:$APP_DB_PASSWORD@postgres:5432/nuoikenh")"
+[[ "$job_id" =~ ^[0-9a-f-]{36}$ ]] || fail "could not send the pg-boss job as app_rw (got '$job_id')"
+ok "source seeded: audit row, marker row, pg-boss job $job_id"
 
-"${compose[@]}" run --rm --no-deps backup apply-lifecycle.sh --create-bucket >/dev/null
+quiet "${compose[@]}" run --rm --no-deps backup apply-lifecycle.sh --create-bucket
 "${compose[@]}" run --rm --no-deps -e BACKUP_AGE_RECIPIENTS="$recipient" backup backup.sh
 
-docker run -d --name "$second" --network nuoikenh_default -e POSTGRES_PASSWORD=restore -e POSTGRES_DB=restored \
-  pgvector/pgvector:0.8.7-pg16-bookworm >/dev/null
-until docker exec "$second" pg_isready -U postgres -d restored >/dev/null 2>&1; do sleep 1; done
+# --- Restore into a fresh target with the same owner name ------------------------------------------
+target_url="postgres://nuoikenh:restore@$target:5432/restored"
+start_target "$target" nuoikenh
+[ -z "$(q "select 1 from pg_roles where rolname in ('app', 'app_rw')")" ] || fail "the fresh target already has the roles"
 
-"${compose[@]}" run --rm --no-deps -v "$keys:/keys:ro" \
-  -e BACKUP_AGE_IDENTITY_FILE=/keys/id.txt \
-  -e TARGET_DATABASE_URL="postgres://postgres:restore@$second:5432/restored" \
-  backup restore.sh latest
+check_restored() { # ROUND
+  local round="$1"
+  [ "$(q "select string_agg(rolname || ':' || rolcanlogin || ':' || pg_has_role(rolname, 'app', 'member'), ' ' order by rolname) from pg_roles where rolname in ('app', 'app_rw')")" = "app:false:true app_rw:true:true" ] \
+    || fail "AC1 ($round): roles app (NOLOGIN) and app_rw (LOGIN, in app)"
+  [ "$(q "select concat_ws(' ', has_table_privilege('app', 'audit_log', 'SELECT')::text, has_table_privilege('app', 'audit_log', 'INSERT')::text, has_table_privilege('app', 'audit_log', 'UPDATE')::text, has_table_privilege('app', 'audit_log', 'DELETE')::text)")" = "true true false false" ] \
+    || fail "AC1 ($round): app grants on audit_log are select and insert only"
+  [ "$(q "select count(*) from audit_log where action = 'backup.check.$marker'")" = "1" ] || fail "AC1 ($round): the audit row"
+  [ "$(q "select marker from backup_check where marker = '$marker'")" = "$marker" ] || fail "AC1 ($round): the marker row"
+  [ "$(q "select extname from pg_extension where extname = 'vector'")" = "vector" ] || fail "AC1 ($round): the vector extension"
+  ok "AC1 ($round): roles, app grants (select, insert; no update, delete), audit and marker rows and the vector extension restored"
 
-got="$(docker exec "$second" psql -U postgres -d restored -tAc "select marker from backup_check where marker = '$marker'")"
-[ "$got" = "$marker" ] || { echo "FAIL: marker $marker not found after restore"; exit 1; }
-echo "ok: marker restored on the second database"
+  quiet "${compose[@]}" run --rm --no-deps -e DATABASE_URL="$target_url" migrate || fail "AC2 ($round): migrate on the restored database"
+  [ "$(q "select count(*) from drizzle.__drizzle_migrations")" = "2" ] || fail "AC2 ($round): both migrations recorded as applied"
+  ok "AC2 ($round): migrate exits 0 and sets the app_rw password"
+
+  local denied
+  denied="$(as_app_rw "update audit_log set action = 'tampered' where action = 'backup.check.$marker'" 2>&1 || true)"
+  grep -q '42501' <<<"$denied" || fail "AC3 ($round): update as app_rw was not refused with 42501: $denied"
+  [ "$(q "select count(*) from audit_log where action = 'backup.check.$marker'")" = "1" ] || fail "AC3 ($round): the row changed"
+  as_app_rw "insert into audit_log (actor_kind, actor, action, subject_type) values ('job', 'roundtrip', 'backup.check.insert', 'test')" >/dev/null \
+    || fail "AC3 ($round): insert as app_rw"
+  ok "AC3 ($round): as app_rw, update audit_log → 42501 and the row is unchanged; insert works"
+
+  [ "$(q "select nspowner::regrole from pg_namespace where nspname = 'pgboss'")" = "app_rw" ] || fail "AC4 ($round): pgboss owner"
+  ok "AC4 ($round): schema pgboss is owned by app_rw"
+
+  [ "$(pgboss check "postgres://app_rw:$APP_DB_PASSWORD@$target:5432/restored" "$job_id")" = "found $job_id" ] \
+    || fail "AC5 ($round): pg-boss as app_rw did not start or did not find job $job_id"
+  ok "AC5 ($round): pg-boss starts as app_rw on schema pgboss and finds job $job_id"
+}
+
+restore "$target_url"
+check_restored "first restore"
+
+# A second restore over the restored database is refused before any change (pg_restore --clean cannot
+# clean pg-boss's partitioned tables).
+set +e
+out="$(restore "$target_url" 2>&1)"
+code=$?
+set -e
+if [ "$code" != "3" ] || ! grep -q 'target database is not empty' <<<"$out"; then
+  fail "restore into a non-empty target: exit $code. Output: $out"
+fi
+[ "$(q "select count(*) from audit_log where action = 'backup.check.$marker'")" = "1" ] || fail "the refused restore changed the target"
+ok "a restore into a non-empty database → exit 3, 'not empty', target unchanged"
+
+# AC6: same cluster, so app and app_rw already exist; the database is dropped and created again.
+docker exec "$target" psql -U nuoikenh -d postgres -qXc 'drop database restored with (force)' -c 'create database restored'
+restore "$target_url" || fail "AC6: restore into a target where app and app_rw already exist"
+check_restored "AC6, roles already there"
+
+# AC7: another owner name. restore.sh stops before changing anything.
+start_target "$other" other
+set +e
+out="$(restore "postgres://other:restore@$other:5432/restored" 2>&1)"
+code=$?
+set -e
+[ "$code" = "3" ] || fail "AC7: restore.sh exit code is $code, expected 3. Output: $out"
+grep -q 'backup owner is nuoikenh, target login is other; the names must match' <<<"$out" || fail "AC7: message. Output: $out"
+grep -q '"level":"info"' <<<"$out" && fail "AC7: a success message was printed. Output: $out"
+[ "$(docker exec "$other" psql -U other -d restored -XtAc "select coalesce(to_regclass('public.audit_log')::text, 'none') || ' ' || (select count(*) from pg_roles where rolname in ('app', 'app_rw'))")" = "none 0" ] \
+  || fail "AC7: the target was changed"
+ok "AC7: another owner name → exit 3, 'names must match', no success message, target untouched (no tables, no roles)"
 
 rules="$("${compose[@]}" run --rm --no-deps backup aws --endpoint-url http://minio:9000 s3api get-bucket-lifecycle-configuration --bucket nuoikenh-backups --query 'Rules[0].Expiration.Days' --output text)"
-[ "$rules" = "30" ] || { echo "FAIL: lifecycle expiry is '$rules', expected 30"; exit 1; }
-echo "ok: lifecycle rule expires backups after 30 days"
+[ "$rules" = "30" ] || fail "lifecycle expiry is '$rules', expected 30"
+ok "lifecycle rule expires backups after 30 days"
+echo "PASS: backup and restore round trip (nuoikenh#72, nuoikenh#79 AC1–AC7)"
