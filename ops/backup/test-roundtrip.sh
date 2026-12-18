@@ -4,7 +4,8 @@
 #   source: migrations, the vector extension (with a comment), one audit row, one marker row, one pg-boss
 #   job sent as app_rw
 #   → encrypted backup to MinIO → restore into a fresh Postgres ("second machine", same owner name)
-#   → AC1 roles, grants and rows (with nuoikenh#86's connector_rw grants) · AC2 migrate · AC3 app_rw cannot update audit_log, can insert
+#   → AC1 roles, grants and rows (with nuoikenh#86's connector_rw grants, and nuoikenh#89 AC8: directus_rw, its
+#     grants and a directus_* table it owns) · AC2 migrate · AC3 app_rw cannot update audit_log, can insert
 #   · AC4 pgboss owned by app_rw · AC5 pg-boss starts as app_rw and finds the job
 #   → a restore into the now non-empty database is refused (exit 3) and changes nothing
 #   → AC6 same cluster (roles already there), database dropped and created again: restore, same checks
@@ -16,7 +17,7 @@ cd "$(dirname "$0")/../.."
 
 export COMPOSE_PROJECT_NAME=nk-roundtrip
 export POSTGRES_HOST_PORT=55490 API_HOST_PORT=33390 MINIO_HOST_PORT=59090 MINIO_CONSOLE_HOST_PORT=59091
-export APP_DB_PASSWORD=roundtrip-only-app-pw CONNECTOR_DB_PASSWORD=roundtrip-only-connector-pw # throwaway test values
+export APP_DB_PASSWORD=roundtrip-only-app-pw CONNECTOR_DB_PASSWORD=roundtrip-only-connector-pw DIRECTUS_DB_PASSWORD=roundtrip-only-directus-pw # throwaway test values
 compose=(docker compose --profile backup)
 network="${COMPOSE_PROJECT_NAME}_default"
 target=nk-roundtrip-target
@@ -65,6 +66,7 @@ restore() { # TARGET_URL
 }
 q() { docker exec "$target" psql -U nuoikenh -d restored -XtAc "$1"; }
 migration_count="$(ls packages/db/migrations/*.sql | wc -l | tr -d ' ')"
+as_directus_rw() { docker exec -e PGPASSWORD="$DIRECTUS_DB_PASSWORD" "$target" psql -h 127.0.0.1 -U directus_rw -d restored -XtA -v VERBOSITY=verbose -c "$1"; }
 as_connector_rw() { docker exec -e PGPASSWORD="$CONNECTOR_DB_PASSWORD" "$target" psql -h 127.0.0.1 -U connector_rw -d restored -XtA -v VERBOSITY=verbose -c "$1"; }
 as_app_rw() { docker exec -e PGPASSWORD="$APP_DB_PASSWORD" "$target" psql -h 127.0.0.1 -U app_rw -d restored -XtA -v VERBOSITY=verbose -c "$1"; }
 
@@ -81,6 +83,8 @@ marker="check-$(date -u +%s)"
 "${compose[@]}" exec -T postgres psql -U nuoikenh -d nuoikenh -qXc \
   "create extension if not exists vector; comment on extension vector is 'pgvector, as the schema cards will use';
    create table backup_check (marker text primary key, at timestamptz default now()); insert into backup_check (marker) values ('$marker');
+   create table directus_roundtrip (id serial primary key, marker text); alter table directus_roundtrip owner to directus_rw;
+   insert into directus_roundtrip (marker) values ('$marker');
    insert into audit_log (actor_kind, actor, action, subject_type) values ('system', 'roundtrip', 'backup.check.$marker', 'test');"
 job_id="$(pgboss send "postgres://app_rw:$APP_DB_PASSWORD@postgres:5432/nuoikenh")"
 [[ "$job_id" =~ ^[0-9a-f-]{36}$ ]] || fail "could not send the pg-boss job as app_rw (got '$job_id')"
@@ -92,7 +96,7 @@ quiet "${compose[@]}" run --rm --no-deps backup apply-lifecycle.sh --create-buck
 # --- Restore into a fresh target with the same owner name ------------------------------------------
 target_url="postgres://nuoikenh:restore@$target:5432/restored"
 start_target "$target" nuoikenh
-[ -z "$(q "select 1 from pg_roles where rolname in ('app', 'app_rw', 'connector', 'publisher', 'connector_rw')")" ] || fail "the fresh target already has the roles"
+[ -z "$(q "select 1 from pg_roles where rolname in ('app', 'app_rw', 'connector', 'publisher', 'connector_rw', 'directus_rw')")" ] || fail "the fresh target already has the roles"
 
 check_restored() { # ROUND
   local round="$1"
@@ -107,12 +111,20 @@ check_restored() { # ROUND
     || fail "AC1 ($round): roles connector, publisher (NOLOGIN) and connector_rw (LOGIN, in connector)"
   [ "$(q "select concat_ws(' ', has_function_privilege('connector_rw', 'decrypt_token(uuid)', 'EXECUTE')::text, has_function_privilege('app_rw', 'decrypt_token(uuid)', 'EXECUTE')::text, has_column_privilege('app_rw', 'channel_tokens', 'ciphertext', 'SELECT')::text, has_column_privilege('app_rw', 'channel_tokens', 'last_check_ok', 'SELECT')::text)")" = "true false false true" ] \
     || fail "AC1 ($round): connector_rw executes decrypt_token; app_rw neither executes it nor reads the ciphertext"
-  ok "AC1 ($round): roles, app grants (select, insert; no update, delete), connector_rw grants, audit and marker rows and the vector extension restored"
+  got="$(q "select concat_ws(' ', rolcanlogin, rolsuper, pg_has_role(oid, 'app', 'member'), pg_has_role(oid, 'connector', 'member'), has_schema_privilege(oid, 'public', 'CREATE')) from pg_roles where rolname = 'directus_rw'")"
+  [ "$got" = "t f t f t" ] \
+    || fail "#89 AC8 ($round): directus_rw is a login in app, not a superuser or in connector, with CREATE on public (login, superuser, app, connector, create: '$got')"
+  [ "$(q "select relowner::regrole::text || ' ' || (select marker from directus_roundtrip) from pg_class where relname = 'directus_roundtrip'")" = "directus_rw $marker" ] \
+    || fail "#89 AC8 ($round): directus_roundtrip is owned by directus_rw with its row"
+  [ "$(q "select count(*) from pg_class c, unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname not like 'directus%' and has_table_privilege('app', c.oid, p) <> has_table_privilege('directus_rw', c.oid, p)")" = "0" ] \
+    || fail "#89 AC8 ($round): directus_rw's table grants differ from app's"
+  ok "AC1 ($round): roles, app grants (select, insert; no update, delete), connector_rw grants, directus_rw with app's grants and its own directus_* table, audit and marker rows and the vector extension restored"
 
   quiet "${compose[@]}" run --rm --no-deps -e DATABASE_URL="$target_url" migrate || fail "AC2 ($round): migrate on the restored database"
   [ "$(q "select count(*) from drizzle.__drizzle_migrations")" = "$migration_count" ] || fail "AC2 ($round): all $migration_count migrations recorded as applied"
   [ "$(as_connector_rw "select count(*) from decrypt_token(gen_random_uuid())")" = "0" ] || fail "AC2 ($round): connector_rw logs in and executes decrypt_token"
-  ok "AC2 ($round): migrate exits 0 and sets the app_rw and connector_rw passwords"
+  [ "$(as_directus_rw "select current_user || ' ' || (select count(*) from directus_roundtrip)")" = "directus_rw 1" ] || fail "#89 AC8 ($round): directus_rw logs in and reads its table"
+  ok "AC2 ($round): migrate exits 0 and sets the app_rw, connector_rw and directus_rw passwords"
 
   local denied
   denied="$(as_app_rw "update audit_log set action = 'tampered' where action = 'backup.check.$marker'" 2>&1 || true)"
@@ -166,4 +178,4 @@ ok "AC7: another owner name → exit 3, 'names must match', no success message, 
 rules="$("${compose[@]}" run --rm --no-deps backup aws --endpoint-url http://minio:9000 s3api get-bucket-lifecycle-configuration --bucket nuoikenh-backups --query 'Rules[0].Expiration.Days' --output text)"
 [ "$rules" = "30" ] || fail "lifecycle expiry is '$rules', expected 30"
 ok "lifecycle rule expires backups after 30 days"
-echo "PASS: backup and restore round trip (nuoikenh#72, nuoikenh#79 AC1–AC7)"
+echo "PASS: backup and restore round trip (nuoikenh#72, nuoikenh#79 AC1–AC7, nuoikenh#89 AC8)"

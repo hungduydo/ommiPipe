@@ -19,6 +19,7 @@ export { checkDatabase, type DbHealth, type Queryable } from './health.js';
 export { urlSha256 } from './library.js';
 export {
   CONNECTOR_ROLE,
+  DIRECTUS_ROLE,
   DatabaseLoginError,
   PGBOSS_SCHEMA,
   RUNTIME_ROLE,
@@ -28,6 +29,7 @@ export {
   waitForDatabaseLogin,
   type DatabaseLogin,
 } from './login.js';
+export { adoptDirectusTables, foreignDirectusObjects } from './directus.js';
 export { migrationsFolder, runMigrations } from './migrate.js';
 export { getPolicy, setPolicy, UnknownPolicyKeyError, type ActorKind, type PolicyChange } from './policy.js';
 export { createPool, type PoolOptions } from './pool.js';

@@ -78,3 +78,25 @@ EXCEPTION WHEN unique_violation THEN
   NULL;
 END
 $$;
+
+-- nuoikenh#89: Directus's login, in app, with CREATE on public for its own directus_* tables (that grant is
+-- in the dump; the role is not). Same blocks as migration 0006_directus_login; `migrate` sets its password.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'directus_rw') THEN
+    CREATE ROLE directus_rw LOGIN IN ROLE app;
+  END IF;
+EXCEPTION WHEN duplicate_object OR unique_violation THEN
+  NULL;
+END
+$$;
+
+DO $$
+BEGIN
+  IF NOT pg_has_role('directus_rw', 'app', 'member') THEN
+    GRANT app TO directus_rw;
+  END IF;
+EXCEPTION WHEN unique_violation THEN
+  NULL;
+END
+$$;

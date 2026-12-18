@@ -141,7 +141,8 @@ grants and are not restorable; `restore.sh` refuses them.
    `POSTGRES_USER`, and repeat), a login that is not a superuser, a database that is not empty, or a backup from
    before nuoikenh#79.
 5. Start the stack (`docker compose up -d --wait`). `migrate` sees every migration as applied and sets the `app_rw`
-   and `connector_rw` passwords from `APP_DB_PASSWORD` and `CONNECTOR_DB_PASSWORD`; then `api` and `worker` log in as
+   `connector_rw` and `directus_rw` passwords from `APP_DB_PASSWORD`, `CONNECTOR_DB_PASSWORD` and
+   `DIRECTUS_DB_PASSWORD`; then `api` and `worker` log in as
    `app_rw`. The stored platform tokens open only with the same `TOKEN_KEK` as before the restore (§7). Check `/healthz` and spot-check the
    newest rows.
 6. Delete the key file. Record the drill: date, backup age, wall time, pass or fail.
@@ -196,3 +197,21 @@ through Directus (`/nuoikenh/api/...`), which adds it with their user id as `X-A
   two restart is expected.
 - **Check:** `curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3300/niches` answers 401, and a change
   made in Directus shows the owner's user id as `actor` in `audit_log`.
+
+**Directus's login (nuoikenh#89).** Directus logs in as `directus_rw`, a member of `app`: what the owner does in
+Directus obeys the app's grants (`review_mode` only through the review-mode switch, the column update lists, no token
+secrets). Its one extra right is `CREATE` on `public`, for its own `directus_*` tables. `migrate` sets its password
+from `DIRECTUS_DB_PASSWORD`, moves any `directus_*` table the owner made before #89 over to it, and checks that it
+owns nothing else in `public`.
+
+- **Notice:** `directus` exits at start with `refusing to start Directus as database role …` (it was given the
+  owner's login) or `SESSION_COOKIE_SAME_SITE is none` (it must stay `lax` or `strict`, ADR-021); `migrate` exits with
+  `DIRECTUS_DB_PASSWORD is not set`, or with `directus_rw owns objects in public that are not directus_*` and their
+  list; an edit in Directus fails with `permission denied` (the grant refused it, as designed).
+- **Do:** rotate `DIRECTUS_DB_PASSWORD` like `APP_DB_PASSWORD` above, then `docker compose up -d --wait directus`.
+  For foreign objects, look at each one listed (something created it through Directus or a `directus_rw` login), then
+  drop it, or `ALTER … OWNER TO` the owner if it is ours, and re-run `migrate`. Never give `directus_rw` more rights.
+- **Check:** `docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select distinct
+  relowner::regrole from pg_class where relname like 'directus\_%'"` shows only `directus_rw`, and
+  `docker compose exec directus printenv SESSION_COOKIE_SAME_SITE` shows `lax`.
+
