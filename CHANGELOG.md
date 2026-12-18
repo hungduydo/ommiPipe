@@ -11,7 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `packages/db`: migration `0004_channel_periods` with `channel_niche_periods` and `channel_status_periods`
   (design #61 §2). Triggers on `channels` open the first niche and status period when a channel is inserted, and a
   niche or status change closes the open row and opens the next in the same statement, so the api and Directus
-  keep the same history. Niche days are in the channel's timezone. The triggers are `SECURITY DEFINER` and the
+  keep the same history. Niche days are in the channel's timezone. The triggers are `SECURITY DEFINER`, with `pg_temp` last in
+  `search_path` and the tables schema-qualified, so a caller's temp table can't catch their rows, and are the
   only writers: `app` only reads the periods. Both tables are append-only for every role: closing the open
   period once is the only update, anything else and any delete get `42501`. An unknown timezone
   is now refused (`22023`). `src/channels.ts` has `createNiche`, `getChannel`, `updateChannelSettings` and
