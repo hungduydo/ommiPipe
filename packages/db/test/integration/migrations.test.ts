@@ -26,6 +26,12 @@ const SCHEMA_SNAPSHOT = `
   select 'type ' || t.typname || ' ' || string_agg(e.enumlabel, ',' order by e.enumsortorder)
     from pg_type t join pg_enum e on e.enumtypid = t.oid where t.typnamespace = 'public'::regnamespace group by t.typname
   union all
+  select 'trigger ' || tgrelid::regclass || ' ' || tgname || ' ' || pg_get_triggerdef(oid)
+    from pg_trigger where not tgisinternal
+  union all
+  select 'column grant ' || table_name || '.' || column_name || ' ' || privilege_type
+    from information_schema.role_column_grants where table_schema = 'public' and grantee = 'app' and privilege_type = 'UPDATE'
+  union all
   select 'row policy_config ' || key || ' v' || version || ' ' || value::text from policy_config
   union all
   select 'rows audit_log ' || count(*) from audit_log
@@ -38,7 +44,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the seven tables, the view and the three functions on an empty database', async () => {
+  it('create the sixteen tables, the view and the five functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -46,17 +52,28 @@ describe('migrations', () => {
     expect(tables.rows).toEqual([
       { table_name: 'assets', table_type: 'BASE TABLE' },
       { table_name: 'audit_log', table_type: 'BASE TABLE' },
+      { table_name: 'channel_drafts', table_type: 'BASE TABLE' },
+      { table_name: 'channel_mode_changes', table_type: 'BASE TABLE' },
+      { table_name: 'channels', table_type: 'BASE TABLE' },
+      { table_name: 'core_content_versions', table_type: 'BASE TABLE' },
+      { table_name: 'core_contents', table_type: 'BASE TABLE' },
       { table_name: 'cost_ledger', table_type: 'BASE TABLE' },
+      { table_name: 'draft_revisions', table_type: 'BASE TABLE' },
       { table_name: 'legal_holds', table_type: 'BASE TABLE' },
+      { table_name: 'niches', table_type: 'BASE TABLE' },
+      { table_name: 'platform_warnings', table_type: 'BASE TABLE' },
       { table_name: 'policy_config', table_type: 'BASE TABLE' },
       { table_name: 'policy_config_current', table_type: 'VIEW' },
       { table_name: 'policy_keys', table_type: 'BASE TABLE' },
+      { table_name: 'review_decisions', table_type: 'BASE TABLE' },
       { table_name: 'sources', table_type: 'BASE TABLE' },
     ]);
     const functions = await db.pool.query<{ name: string; secdef: boolean }>(
       `select proname as name, prosecdef as secdef from pg_proc where pronamespace = 'public'::regnamespace order by 1`,
     );
     expect(functions.rows).toEqual([
+      { name: 'draft_revisions_same_platform_collision', secdef: false },
+      { name: 'niches_never_deleted', secdef: false },
       { name: 'release_legal_hold', secdef: true },
       { name: 'retention_audit_purge', secdef: true },
       { name: 'set_policy', secdef: true },
@@ -86,6 +103,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 3 });
+    expect(applied.rows[0]).toEqual({ n: 4 });
   });
 });

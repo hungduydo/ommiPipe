@@ -22,6 +22,13 @@
       "when": 1796733164579,
       "tag": "0002_core_library",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797584657696,
+      "tag": "0003_channels_drafts",
+      "breakpoints": true
     }
   ]
 }

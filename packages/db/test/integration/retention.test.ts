@@ -17,6 +17,21 @@ describe('retention.audit (retention_audit_purge on a fake clock)', () => {
   let db: TestDatabase;
   beforeAll(async () => {
     db = await createTestDatabase(inject('postgresUrl'));
+    // audit_log.channel_id references channels since nuoikenh#74.
+    const {
+      rows: [niche],
+    } = await db.pool.query<{ id: string }>(`insert into niches (name) values ('retention') returning id`);
+    if (!niche) throw new Error('no niche');
+    for (const [id, account] of [
+      [channelA, 'a'],
+      [channelB, 'b'],
+    ]) {
+      await db.pool.query(
+        `insert into channels (id, niche_id, platform, external_account_id, display_name, language, timezone, status)
+         values ($1, $2, 'facebook', $3, $3, 'en', 'UTC', 'active')`,
+        [id, niche.id, account],
+      );
+    }
   });
   afterAll(() => db.drop());
 

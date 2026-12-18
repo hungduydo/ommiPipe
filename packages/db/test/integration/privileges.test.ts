@@ -7,11 +7,40 @@ import { createTestDatabase, type TestDatabase } from '../../src/testing.js';
 const DENIED = '42501'; // insufficient_privilege
 
 /**
- * Tables where `app` may update or delete rows. Empty: history is append-only (data-model §1), and
- * the few allowed changes go through SECURITY DEFINER functions. A later slice that needs a direct
- * update adds the table here, with the reason, and the Tech Lead reviews it.
+ * The only updates `app` may make, as `table.column UPDATE`. History is append-only (data-model §1),
+ * and the other allowed changes go through SECURITY DEFINER functions. A slice that needs another
+ * direct update adds it here, with the reason, and the Tech Lead reviews it. No DELETE or TRUNCATE.
  */
-const APP_MAY_CHANGE: ReadonlyArray<string> = [];
+const APP_MAY_CHANGE: ReadonlyArray<string> = [
+  // A draft moves through its statuses and revisions (#63, data-model §10.2).
+  'channel_drafts.approved_revision UPDATE',
+  'channel_drafts.current_revision UPDATE',
+  'channel_drafts.hold_reason UPDATE',
+  'channel_drafts.status UPDATE',
+  // Channel settings, the review switch and activation (#61, #63). Not platform or account.
+  'channels.display_name UPDATE',
+  'channels.language UPDATE',
+  'channels.niche_id UPDATE',
+  'channels.nurtured_from UPDATE',
+  'channels.posting_plan UPDATE',
+  'channels.review_mode UPDATE',
+  'channels.status UPDATE',
+  'channels.timezone UPDATE',
+  'channels.token_ref UPDATE',
+];
+
+/** The tables of nuoikenh#74: `app` reads and inserts in each. */
+const SLICE_A2_TABLES = [
+  'niches',
+  'channels',
+  'platform_warnings',
+  'channel_mode_changes',
+  'core_contents',
+  'core_content_versions',
+  'channel_drafts',
+  'draft_revisions',
+  'review_decisions',
+];
 
 describe('the app role', () => {
   let db: TestDatabase;
@@ -74,18 +103,27 @@ describe('the app role', () => {
     await expect(asApp(sql)).rejects.toMatchObject({ code: DENIED });
   });
 
-  it('has no update, delete or truncate on any table, outside the reviewed list', async () => {
+  it('has no update, delete or truncate on any table, except the reviewed update columns', async () => {
     const { rows } = await db.pool.query<{ grant: string }>(
       `select table_name || ' ' || privilege_type as grant from information_schema.role_table_grants
          where grantee = 'app' and table_schema = 'public' and privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
-           and table_name <> all ($1)
        union all
        select table_name || '.' || column_name || ' ' || privilege_type from information_schema.role_column_grants
-         where grantee = 'app' and table_schema = 'public' and privilege_type = 'UPDATE' and table_name <> all ($1)
+         where grantee = 'app' and table_schema = 'public' and privilege_type = 'UPDATE'
        order by 1`,
-      [APP_MAY_CHANGE],
     );
-    expect(rows).toEqual([]);
+    expect(rows.map((r) => r.grant)).toEqual([...APP_MAY_CHANGE].sort());
+  });
+
+  it.each(SLICE_A2_TABLES)('reads and inserts %s, but cannot update its id or delete (nuoikenh#74)', async (table) => {
+    const { rows } = await db.pool.query<{ privilege: string }>(
+      `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = $1 order by 1`,
+      [table],
+    );
+    expect(rows.map((r) => r.privilege)).toEqual(['INSERT', 'SELECT']);
+    await expect(asApp(`update ${table} set id = id`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });
   });
 
   it('owns nothing, so it cannot drop or change any object', async () => {
