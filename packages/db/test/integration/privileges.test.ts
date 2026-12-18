@@ -27,6 +27,9 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channels.status UPDATE',
   'channels.timezone UPDATE',
   'channels.token_ref UPDATE',
+  // A draft voice profile's content; the trigger allows it only while the row is a draft. Status and
+  // approval change only through approve_voice_profile() (nuoikenh#92, TL ruling).
+  'voice_profiles.profile UPDATE',
 ];
 
 /** The tables of nuoikenh#74: `app` reads and inserts in each. */
@@ -66,7 +69,7 @@ describe('the app role', () => {
     await expect(asApp(`insert into audit_log (actor_kind, actor, action, subject_type) values ('job', 'x', 'y', 'z')`)).resolves.toMatchObject({ rowCount: 1 });
     await expect(asApp(`insert into cost_ledger (occurred_at, kind, provider, units, unit, cost_usd) values (now(), 'tts', 'flite', 1, 's', 0)`)).resolves.toMatchObject({ rowCount: 1 });
     await expect(asApp(`insert into legal_holds (basis, set_by) values ('b', 'owner')`)).resolves.toMatchObject({ rowCount: 1 });
-    await expect(asApp('select * from policy_config_current')).resolves.toMatchObject({ rowCount: 6 });
+    await expect(asApp('select * from policy_config_current')).resolves.toMatchObject({ rowCount: 7 });
   });
 
   it.each(['audit_log', 'cost_ledger', 'legal_holds', 'policy_config', 'policy_keys', 'sources', 'assets'])('gets permission denied on update and delete of %s', async (table) => {

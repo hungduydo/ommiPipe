@@ -473,6 +473,68 @@ export const channelDrafts = pgTable(
   ],
 );
 
+// ---------------------------------------------------------------------------------------------
+// Channel voice (nuoikenh#92, slice A of design #19 §2). A profile is versioned per channel; at most one
+// version is approved and at most one is a draft. Approving supersedes the approved one in the same
+// transaction (approve_voice_profile()). Rows are never deleted; decisions are append-only.
+// ---------------------------------------------------------------------------------------------
+
+export const VOICE_PROFILE_STATUSES = ['draft', 'approved', 'superseded'] as const;
+export type VoiceProfileStatus = (typeof VOICE_PROFILE_STATUSES)[number];
+
+export const voiceProfiles = pgTable(
+  'voice_profiles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id),
+    version: integer('version').notNull(),
+    /** The profile of design #19 §3, checked by the zod schemas in @nuoikenh/domain. */
+    profile: jsonb('profile').notNull().default({}),
+    status: text('status').$type<VoiceProfileStatus>().notNull().default('draft'),
+    /** `system` or the owner's id. */
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    /** The owner who approved this version; set once, on approval. */
+    approvedBy: uuid('approved_by'),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('voice_profiles_channel_version_unique').on(t.channelId, t.version),
+    unique('voice_profiles_channel_id_unique').on(t.channelId, t.id),
+    uniqueIndex('voice_profiles_one_approved').on(t.channelId).where(sql`status = 'approved'`),
+    uniqueIndex('voice_profiles_one_draft').on(t.channelId).where(sql`status = 'draft'`),
+    check('voice_profiles_version_positive', sql`version > 0`),
+    check('voice_profiles_status_known', sql.raw(`status IN (${VOICE_PROFILE_STATUSES.map((s) => `'${s}'`).join(', ')})`)),
+    check('voice_profiles_profile_object', sql`jsonb_typeof(profile) = 'object'`),
+    check('voice_profiles_profile_size', sql`octet_length(profile::text) <= 32768`),
+    check('voice_profiles_approval_when_approved', sql`(status = 'draft') = (approved_by IS NULL) AND (status = 'draft') = (approved_at IS NULL)`),
+    notBlank('voice_profiles_created_by_not_blank', 'created_by'),
+  ],
+);
+
+/** Append-only: the owner's decisions on a channel's profile versions (design #19 §6 row 6). */
+export const voiceProfileDecisions = pgTable(
+  'voice_profile_decisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channelId: uuid('channel_id').notNull(),
+    profileId: uuid('profile_id').notNull(),
+    decision: text('decision').$type<'approve' | 'request_changes'>().notNull(),
+    note: text('note'),
+    decidedBy: uuid('decided_by').notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: 'voice_profile_decisions_profile_same_channel_fk', columns: [t.channelId, t.profileId], foreignColumns: [voiceProfiles.channelId, voiceProfiles.id] }),
+    check('voice_profile_decisions_decision_known', sql`decision IN ('approve', 'request_changes')`),
+    check('voice_profile_decisions_note_for_changes', sql`decision <> 'request_changes' OR (note IS NOT NULL AND note ~ '\\S')`),
+    notBlank('voice_profile_decisions_note_not_blank', 'note', true),
+    index('voice_profile_decisions_profile_idx').on(t.profileId),
+  ],
+);
+
 /**
  * Insert-only: an edit is a new revision. A trigger rejects a body that another channel on the same
  * platform already uses for the same core content version (§10.2, `draft_revisions_same_platform_collision`).
@@ -495,6 +557,8 @@ export const draftRevisions = pgTable(
   (t) => [
     unique('draft_revisions_draft_revision_unique').on(t.draftId, t.revision),
     foreignKey({ name: 'draft_revisions_draft_same_channel_fk', columns: [t.channelId, t.draftId], foreignColumns: [channelDrafts.channelId, channelDrafts.id] }),
+    // The pinned voice profile belongs to the draft's own channel (nuoikenh#92, design #19 §6 row 2).
+    foreignKey({ name: 'draft_revisions_voice_profile_same_channel_fk', columns: [t.channelId, t.voiceProfileId], foreignColumns: [voiceProfiles.channelId, voiceProfiles.id] }),
     check('draft_revisions_revision_positive', sql`revision > 0`),
     isSha256('draft_revisions_body_sha256_length', 'body_sha256'),
     check('draft_revisions_media_item_ids_no_null', sql`array_position(media_item_ids, NULL) IS NULL`),

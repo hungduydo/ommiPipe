@@ -44,7 +44,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the sixteen tables, the view and the five functions on an empty database', async () => {
+  it('create the eighteen tables, the view and the eight functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -67,22 +67,28 @@ describe('migrations', () => {
       { table_name: 'policy_keys', table_type: 'BASE TABLE' },
       { table_name: 'review_decisions', table_type: 'BASE TABLE' },
       { table_name: 'sources', table_type: 'BASE TABLE' },
+      { table_name: 'voice_profile_decisions', table_type: 'BASE TABLE' },
+      { table_name: 'voice_profiles', table_type: 'BASE TABLE' },
     ]);
     const functions = await db.pool.query<{ name: string; secdef: boolean }>(
       `select proname as name, prosecdef as secdef from pg_proc where pronamespace = 'public'::regnamespace order by 1`,
     );
     expect(functions.rows).toEqual([
+      // nuoikenh#92: the only way to approve, with the owner's rights (TL ruling).
+      { name: 'approve_voice_profile', secdef: true },
       { name: 'draft_revisions_same_platform_collision', secdef: false },
       { name: 'niches_never_deleted', secdef: false },
       { name: 'release_legal_hold', secdef: true },
       { name: 'retention_audit_purge', secdef: true },
       { name: 'set_policy', secdef: true },
+      { name: 'voice_profiles_guard', secdef: false },
+      { name: 'voice_rows_kept', secdef: false },
     ]);
   });
 
-  it('seed the six policy keys from data-model §11.1, each change logged', async () => {
+  it('seed the six policy keys from data-model §11.1 and ai_ism.en (nuoikenh#92), each change logged', async () => {
     const current = await db.pool.query<{ key: string; value: number; version: number }>(
-      'select key, value, version from policy_config_current order by key',
+      `select key, value, version from policy_config_current where key <> 'ai_ism.en' order by key`,
     );
     expect(current.rows).toEqual([
       { key: 'collision.band_low', value: 0.6, version: 1 },
@@ -93,7 +99,7 @@ describe('migrations', () => {
       { key: 'retention.audit_months', value: 24, version: 1 },
     ]);
     const logged = await db.pool.query(`select 1 from audit_log where action = 'policy.changed' and actor_kind = 'system'`);
-    expect(logged.rowCount).toBe(6);
+    expect(logged.rowCount).toBe(7);
   });
 
   it('change nothing when run again', async () => {
@@ -103,6 +109,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 4 });
+    expect(applied.rows[0]).toEqual({ n: 5 });
   });
 });

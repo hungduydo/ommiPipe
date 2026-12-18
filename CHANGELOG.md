@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0004_voice_profiles` with `voice_profiles` and the append-only
+  `voice_profile_decisions` (design #19 §2):
+  - at most one approved and one draft version per channel;
+  - only a draft's content can change, and the status moves draft → approved → superseded, for every role;
+  - approval only through `approve_voice_profile()`, which supersedes the old version, approves the draft and
+    records the decision in one transaction, under a per-channel lock;
+  - `draft_revisions.voice_profile_id` must name a profile of the same channel;
+  - the `ai_ism.en` policy key, seeded with the BA's English editing list.
+  `saveVoiceDraft`, `approveVoiceProfile`, `requestVoiceChanges`, `getApprovedVoiceProfile` and
+  `seedVoiceExample` (the BA's worked example, as a draft only). (nuoikenh#92)
+- `packages/domain`: the voice profile zod schema (design #19 §3): partial for a draft, full for approval,
+  strict keys, 32 KB at most, no phrase both preferred and avoided; `aiIsmListSchema` for `ai_ism.en`.
+  (nuoikenh#92)
+
 - `packages/db`: migration `0003_channels_drafts` with `niches`, `channels`, `platform_warnings`,
   `channel_mode_changes`, `core_contents`, `core_content_versions`, `channel_drafts`, `draft_revisions` and
   `review_decisions` (data-model §10.1). Checks cover the language tag, the channel status, the posting plan (0–3

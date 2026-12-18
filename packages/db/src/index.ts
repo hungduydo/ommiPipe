@@ -16,3 +16,14 @@ export { createPool, type PoolOptions } from './pool.js';
 export { purgeAuditLog } from './retention.js';
 export * as schema from './schema.js';
 export type { SqlClient } from './sql.js';
+export {
+  approveVoiceProfile,
+  getApprovedVoiceProfile,
+  requestVoiceChanges,
+  saveVoiceDraft,
+  seedVoiceExample,
+  VoiceProfileInvalidError,
+  VoiceProfileNotDraftError,
+  VoiceProfileNotFoundError,
+  type VoiceProfileRow,
+} from './voice.js';
