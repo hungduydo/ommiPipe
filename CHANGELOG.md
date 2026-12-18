@@ -9,9 +9,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 
 - `packages/db`: migration `0004_draft_state_machine` (design #63 §1, §5):
-  - `draft_transitions` and the `channel_drafts_guard` trigger: only the state diagram's pairs, for every role,
-    so a rejected draft never moves again; one `audit_log` row per status change, naming the actor the app
-    sets (`nuoikenh.actor_kind` / `nuoikenh.actor`) or the system;
+  - `draft_transitions` and the `channel_drafts_guard` triggers, for every role:
+    - only the state diagram's pairs, so a rejected draft never moves again;
+    - review can't be skipped: `drafting → scheduled` only on `auto_publish`, `drafting → awaiting_review`
+      only on `review_first`, and `awaiting_review → scheduled` only at the approved revision;
+    - a new draft starts in `drafting`, unapproved;
+    - one `audit_log` row per insert and status change, naming the actor the app sets
+      (`nuoikenh.actor_kind` / `nuoikenh.actor`) or the system;
   - `current_revision` moves only forward, to the draft's latest revision;
   - `set_review_mode()`: under a channel row lock it records the change, switches the mode and, for
     `review_first`, moves unapproved scheduled drafts back to `awaiting_review`. 22023 if nothing changes.

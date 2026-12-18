@@ -273,9 +273,14 @@ describe('channels, core content and drafts (nuoikenh#74)', () => {
 
     it('keep the approved revision between 1 and the current one, and revisions unique', async () => {
       const [c, ccv] = [await channel(), await coreVersion()];
-      await expect(draft(c.id, ccv.id, { approved_revision: 2 })).rejects.toMatchObject({ code: CHECK, constraint: 'channel_drafts_approved_revision_range' });
+      // A new draft has no approved revision at all (#94's insert guard); the range applies to updates.
+      await expect(draft(c.id, ccv.id, { approved_revision: 1 })).rejects.toMatchObject({ code: CHECK, constraint: 'channel_drafts_starts_drafting' });
       await expect(draft(c.id, ccv.id, { current_revision: 0 })).rejects.toMatchObject({ code: CHECK });
       const d = await draft(c.id, ccv.id);
+      await expect(db.pool.query('update channel_drafts set approved_revision = 2 where id = $1', [d.id])).rejects.toMatchObject({
+        code: CHECK,
+        constraint: 'channel_drafts_approved_revision_range',
+      });
       await revision(d, 'one');
       await expect(revision(d, 'two')).rejects.toMatchObject({ code: UNIQUE, constraint: 'draft_revisions_draft_revision_unique' });
       await expect(revision(d, 'short hash', { revision: 2, body_sha256: randomBytes(16) })).rejects.toMatchObject({ code: CHECK, constraint: 'draft_revisions_body_sha256_length' });

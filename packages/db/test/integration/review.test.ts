@@ -62,7 +62,10 @@ describe('review queue slice A (nuoikenh#94)', () => {
       { text: `body ${revision}` },
       sha(`${draftId} ${revision}`),
     ]);
-  /** A draft of `revisions` revisions, walked through `path` (allowed transitions only) as app_rw. */
+  /**
+   * A draft of `revisions` revisions, walked through `path` (allowed transitions only) as app_rw. The step
+   * awaiting_review → scheduled approves the current revision in the same update, as the approve action does.
+   */
   const draft = async (c: { id: string; ccv: string }, path: string[] = [], opts: { revisions?: number; approved?: number } = {}) => {
     const id = (
       await db.pool.query<{ id: string }>(
@@ -74,8 +77,26 @@ describe('review queue slice A (nuoikenh#94)', () => {
     for (let r = 1; r <= revisions; r += 1) await addRevision(c, id, r);
     if (revisions > 1) await app.query('update channel_drafts set current_revision = $2 where id = $1', [id, revisions]);
     if (opts.approved) await app.query('update channel_drafts set approved_revision = $2 where id = $1', [id, opts.approved]);
-    for (const status of path) await app.query('update channel_drafts set status = $2 where id = $1', [id, status]);
+    let from = 'drafting';
+    for (const status of path) {
+      const approve = from === 'awaiting_review' && status === 'scheduled';
+      await app.query(`update channel_drafts set status = $2${approve ? ', approved_revision = current_revision' : ''} where id = $1`, [id, status]);
+      from = status;
+    }
     return id;
+  };
+  /**
+   * Runs `make` while the channel is in `mode`, then puts the mode back, as the owner (no
+   * channel_mode_changes row): for drafts left over from an earlier period of the other mode.
+   */
+  const inMode = async <T,>(c: { id: string }, mode: 'review_first' | 'auto_publish', make: () => Promise<T>) => {
+    const before = (await db.pool.query<{ review_mode: string }>('select review_mode from channels where id = $1', [c.id])).rows[0]!.review_mode;
+    await db.pool.query('update channels set review_mode = $2 where id = $1', [c.id, mode]);
+    try {
+      return await make();
+    } finally {
+      await db.pool.query('update channels set review_mode = $2 where id = $1', [c.id, before]);
+    }
   };
   const statusOf = async (id: string) => (await db.pool.query<{ status: string }>('select status from channel_drafts where id = $1', [id])).rows[0]!.status;
   const modeRows = async (channelId: string) =>
@@ -92,7 +113,7 @@ describe('review queue slice A (nuoikenh#94)', () => {
       const never = await draft(c, ['scheduled']);
       const edited = await draft(c, ['scheduled'], { revisions: 2, approved: 1 });
       const published = await draft(c, ['scheduled', 'dispatching', 'published']);
-      const rejected = await draft(c, ['awaiting_review', 'rejected']);
+      const rejected = await inMode(c, 'review_first', () => draft(c, ['awaiting_review', 'rejected']));
       const other = await channel('auto_publish');
       const elsewhere = await draft(other, ['scheduled']);
       const jobs = {
@@ -153,7 +174,7 @@ describe('review queue slice A (nuoikenh#94)', () => {
       const c = await channel('review_first');
       const waiting = await draft(c, ['awaiting_review']);
       // Scheduled without approval: left from an earlier auto_publish period. Only → review_first pulls back.
-      const unapproved = await draft(c, ['scheduled']);
+      const unapproved = await inMode(c, 'auto_publish', () => draft(c, ['scheduled']));
       const result = await setReviewMode(app, { channelId: c.id, mode: 'auto_publish', actor: owner, reason: 'Trusted again' });
       expect(result).toEqual({ pulledBack: [], cancelledJobs: 0 });
       expect(await statusOf(waiting)).toBe('awaiting_review');
@@ -234,23 +255,27 @@ describe('review queue slice A (nuoikenh#94)', () => {
     it('every allowed transition works and writes exactly one audit_log row, with the actor the app set', async () => {
       const pairs = (await db.pool.query<{ from_status: string; to_status: string }>('select from_status, to_status from draft_transitions where from_status <> to_status')).rows;
       expect(pairs).toHaveLength(13);
-      const c = await channel('review_first');
-      // A route into each from-state, then the pair itself.
+      const review = await channel('review_first');
+      const auto = await channel('auto_publish');
+      // A route into each from-state, then the pair itself. drafting → scheduled is only for an
+      // auto_publish channel and drafting → awaiting_review only for a review_first one.
       const routes: Record<string, string[]> = {
         drafting: [],
         awaiting_review: ['awaiting_review'],
         missed: ['awaiting_review', 'missed'],
-        scheduled: ['scheduled'],
-        dispatching: ['scheduled', 'dispatching'],
-        manual_required: ['scheduled', 'dispatching', 'manual_required'],
+        scheduled: ['awaiting_review', 'scheduled'],
+        dispatching: ['awaiting_review', 'scheduled', 'dispatching'],
+        manual_required: ['awaiting_review', 'scheduled', 'dispatching', 'manual_required'],
       };
       for (const { from_status, to_status } of pairs) {
+        const c = from_status === 'drafting' && to_status === 'scheduled' ? auto : review;
         const d = await draft(c, routes[from_status]!);
+        const approve = from_status === 'awaiting_review' && to_status === 'scheduled' ? ', approved_revision = current_revision' : '';
         const client = await app.connect();
         try {
           await client.query('begin');
           await client.query(`select set_config('nuoikenh.actor_kind', 'owner', true), set_config('nuoikenh.actor', $1, true)`, [OWNER]);
-          await client.query('update channel_drafts set status = $2 where id = $1', [d, to_status]);
+          await client.query(`update channel_drafts set status = $2${approve} where id = $1`, [d, to_status]);
           await client.query('commit');
         } finally {
           client.release();
@@ -263,15 +288,96 @@ describe('review queue slice A (nuoikenh#94)', () => {
     it('without an actor set, the audit row names the system and the login', async () => {
       const c = await channel('review_first');
       const d = await draft(c, ['awaiting_review']);
-      const audit = await db.pool.query(`select actor_kind, actor from audit_log where action = 'draft.transition' and subject_id = $1`, [d]);
-      expect(audit.rows).toEqual([{ actor_kind: 'system', actor: 'app_rw' }]);
+      const audit = await db.pool.query(`select actor_kind, actor, details->>'from' as from from audit_log where action = 'draft.transition' and subject_id = $1 order by details->>'from' nulls first`, [d]);
+      // The insert (as the owner login, in this test) and the transition (as app_rw).
+      const ownerLogin = (await db.pool.query<{ u: string }>('select session_user as u')).rows[0]!.u;
+      expect(audit.rows).toEqual([
+        { actor_kind: 'system', actor: ownerLogin, from: null },
+        { actor_kind: 'system', actor: 'app_rw', from: 'drafting' },
+      ]);
     });
 
     it('a status update that changes nothing writes nothing', async () => {
       const c = await channel('review_first');
       const d = await draft(c, ['awaiting_review']);
       await app.query(`update channel_drafts set status = 'awaiting_review' where id = $1`, [d]);
-      expect((await db.pool.query(`select 1 from audit_log where action = 'draft.transition' and subject_id = $1`, [d])).rowCount).toBe(1);
+      expect((await db.pool.query(`select 1 from audit_log where action = 'draft.transition' and subject_id = $1`, [d])).rowCount).toBe(2); // insert + one move
+    });
+  });
+
+  describe('the review rule on the pairs that decide review (TL, review of #94)', () => {
+    const CONDITION = { code: CHECK, constraint: 'channel_drafts_transition_condition' };
+
+    it('on a review_first channel, drafting → scheduled is refused, for app and the owner', async () => {
+      const c = await channel('review_first');
+      const d = await draft(c);
+      await expect(app.query(`update channel_drafts set status = 'scheduled' where id = $1`, [d])).rejects.toMatchObject(CONDITION);
+      await expect(app.query(`update channel_drafts set status = 'scheduled', approved_revision = 1 where id = $1`, [d])).rejects.toMatchObject(CONDITION);
+      await expect(db.pool.query(`update channel_drafts set status = 'scheduled' where id = $1`, [d])).rejects.toMatchObject(CONDITION);
+      expect(await statusOf(d)).toBe('drafting');
+    });
+
+    it('on an auto_publish channel, drafting → scheduled is allowed and drafting → awaiting_review is refused', async () => {
+      const c = await channel('auto_publish');
+      await expect(app.query(`update channel_drafts set status = 'awaiting_review' where id = $1`, [await draft(c)])).rejects.toMatchObject(CONDITION);
+      const d = await draft(c);
+      await expect(app.query(`update channel_drafts set status = 'scheduled' where id = $1`, [d])).resolves.toMatchObject({ rowCount: 1 });
+    });
+
+    it('awaiting_review → scheduled needs approved_revision = current_revision', async () => {
+      const c = await channel('review_first');
+      const none = await draft(c, ['awaiting_review']);
+      await expect(app.query(`update channel_drafts set status = 'scheduled' where id = $1`, [none])).rejects.toMatchObject(CONDITION);
+      const older = await draft(c, ['awaiting_review'], { revisions: 2, approved: 1 });
+      await expect(app.query(`update channel_drafts set status = 'scheduled' where id = $1`, [older])).rejects.toMatchObject(CONDITION);
+      await expect(app.query(`update channel_drafts set status = 'scheduled', approved_revision = 1 where id = $1`, [older])).rejects.toMatchObject(CONDITION);
+      await expect(app.query(`update channel_drafts set status = 'scheduled', approved_revision = 2 where id = $1`, [older])).resolves.toMatchObject({ rowCount: 1 });
+      // Approving first, then scheduling in a second statement, is the same thing.
+      const twoStep = await draft(c, ['awaiting_review']);
+      await app.query(`update channel_drafts set approved_revision = current_revision where id = $1`, [twoStep]);
+      await expect(app.query(`update channel_drafts set status = 'scheduled' where id = $1`, [twoStep])).resolves.toMatchObject({ rowCount: 1 });
+      expect([await statusOf(none), await statusOf(older), await statusOf(twoStep)]).toEqual(['awaiting_review', 'scheduled', 'scheduled']);
+    });
+
+    it('a pulled-back draft (scheduled → awaiting_review) and missed → awaiting_review need no condition', async () => {
+      const c = await channel('review_first');
+      const d = await draft(c, ['awaiting_review', 'scheduled', 'awaiting_review', 'missed', 'awaiting_review']);
+      expect(await statusOf(d)).toBe('awaiting_review');
+    });
+  });
+
+  describe('a new draft (TL, review of #94)', () => {
+    const STARTS = { code: CHECK, constraint: 'channel_drafts_starts_drafting' };
+    const insert = (client: { query: typeof app.query }, c: { id: string; ccv: string }, status: string, approved: number | null = null) =>
+      client.query(
+        `insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status, approved_revision) values ($1, $2, 'post', $3, $4, $5) returning id`,
+        [c.id, c.ccv, new Date((slot += 3_600_000)), status, approved],
+      );
+
+    it('starts in drafting with no approved revision, for app and the owner', async () => {
+      const c = await channel('auto_publish');
+      for (const status of ['scheduled', 'awaiting_review', 'published', 'rejected']) {
+        await expect(insert(app, c, status)).rejects.toMatchObject(STARTS);
+        await expect(insert(db.pool, c, status)).rejects.toMatchObject(STARTS);
+      }
+      await expect(insert(app, c, 'drafting', 1)).rejects.toMatchObject(STARTS);
+      expect((await db.pool.query('select count(*)::int as n from channel_drafts where channel_id = $1', [c.id])).rows[0].n).toBe(0);
+    });
+
+    it('writes one draft.transition audit row from null, with the actor the app set', async () => {
+      const c = await channel('review_first');
+      const client = await app.connect();
+      let id: string;
+      try {
+        await client.query('begin');
+        await client.query(`select set_config('nuoikenh.actor_kind', 'job', true), set_config('nuoikenh.actor', 'draft.adapt', true)`);
+        id = (await insert(client, c, 'drafting')).rows[0].id;
+        await client.query('commit');
+      } finally {
+        client.release();
+      }
+      const audit = await db.pool.query(`select actor_kind, actor, channel_id, details from audit_log where action = 'draft.transition' and subject_id = $1`, [id]);
+      expect(audit.rows).toEqual([{ actor_kind: 'job', actor: 'draft.adapt', channel_id: c.id, details: { from: null, to: 'drafting', revision: 1 } }]);
     });
   });
 
@@ -304,8 +410,9 @@ describe('review queue slice A (nuoikenh#94)', () => {
   describe('search_path (the #84 rule)', () => {
     it("temp tables on the caller's session cannot stand in for ours, in the switch or the trigger", async () => {
       const c = await channel('auto_publish');
-      const rejected = await draft(c, ['awaiting_review', 'rejected']);
+      const rejected = await inMode(c, 'review_first', () => draft(c, ['awaiting_review', 'rejected']));
       const scheduled = await draft(c, ['scheduled']);
+      const waiting = await inMode(c, 'review_first', () => draft(c));
       const client = await app.connect();
       try {
         // The shadows claim the channel is already review_first, and that rejected → scheduled is allowed.
@@ -316,6 +423,11 @@ describe('review queue slice A (nuoikenh#94)', () => {
         await client.query(`create temp table channel_mode_changes (channel_id uuid)`);
         await client.query(`create temp table audit_log (action text)`);
         await expect(client.query(`update public.channel_drafts set status = 'scheduled' where id = $1`, [rejected])).rejects.toMatchObject(TRANSITION);
+        // The trigger reads the real channel (auto_publish), not the shadow's review_first.
+        await expect(client.query(`update public.channel_drafts set status = 'awaiting_review' where id = $1`, [waiting])).rejects.toMatchObject({
+          code: CHECK,
+          constraint: 'channel_drafts_transition_condition',
+        });
         await expect(client.query(`select * from set_review_mode($1, 'review_first', 'owner', $2, 'shadowed')`, [c.id, OWNER])).resolves.toMatchObject({ rows: [{ draft_id: scheduled, revision: 1 }] });
         expect((await client.query('select count(*)::int as n from pg_temp.channel_mode_changes')).rows[0].n).toBe(0);
         expect((await client.query('select count(*)::int as n from pg_temp.audit_log')).rows[0].n).toBe(0);
