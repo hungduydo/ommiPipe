@@ -4,7 +4,7 @@
 // No dependencies and no relative imports, so it runs straight from a checkout without `pnpm install`.
 import { fileURLToPath } from 'node:url';
 
-/** The CI job names in .github/workflows/ci.yml that must pass before a merge. */
+/** The CI job names in .github/workflows/ci.yml and engine.yml that must pass before a merge. */
 export const REQUIRED_CHECKS = ['lint', 'typecheck', 'unit', 'integration', 'build', 'gitleaks', 'commit-emails', 'engine'] as const;
 
 export interface PullRef {
