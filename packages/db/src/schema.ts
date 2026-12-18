@@ -878,7 +878,7 @@ export const scheduleSlots = pgTable(
 );
 
 /**
- * Channels whose posting plan or status changed (design #61 §5). The `channels` trigger removes the
+ * Channels whose posting plan, status or timezone changed (design #61 §5). The `channels` trigger removes the
  * channel's empty future slots and queues the channel here; the next `schedule.plan` sweep refills it
  * from the current plan if it is active, then removes the row. `queued_at` moves on every change, so
  * the sweep removes only the request it served.

@@ -51,7 +51,7 @@ export interface LocalSlot {
 
 /**
  * The channel as the slots were planned from: locked `FOR SHARE` and still active with the same plan and
- * zone. A change of plan or status takes the row lock and fires `prune_empty_slots()`, so either the
+ * zone. A change of plan, status or zone takes the row lock and fires `prune_empty_slots()`, so either the
  * change waits for this statement and then prunes what it wrote, or this statement waits for the change
  * and then finds the plan different and writes nothing. Stale slots never outlive a change (#85).
  */
@@ -97,7 +97,7 @@ export async function planChannelDay(
   return rows[0]!;
 }
 
-/** A channel queued by `prune_empty_slots()` after its plan or status changed (design #61 §5). */
+/** A channel queued by `prune_empty_slots()` after its plan, status or timezone changed (design #61 §5). */
 export interface ChannelToReplan extends ChannelToPlan {
   status: 'setup' | 'active' | 'paused' | 'closed';
   /** As text, to the microsecond, so the sweep removes exactly the request it served. */

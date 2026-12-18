@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   exists before any content, and `draft.adapt` fills it with the `channel_drafts` row of the same key) and
   `schedule_runs` (one row per channel and local day, `planned` or `failed` with a reason). `app` only selects
   and inserts in both. Every draft sits in a slot (`channel_drafts_slot_fk`), so a slot holding a draft cannot
-  be removed. A change of a channel's plan or status fires the `SECURITY DEFINER` trigger `channels_prune_slots`:
+  be removed. A change of a channel's plan, status or timezone fires the `SECURITY DEFINER` trigger `channels_prune_slots`:
   `prune_empty_slots()` removes the future slots with no draft and queues the channel in `schedule_replans`
   (`app` may only read and delete there; it has no DELETE on `schedule_slots`). `src/schedule.ts` has
   `listChannelsToPlan`, `planChannelDay`, `recordPlanFailure`, `listChannelsToReplan`, `replanChannel` and

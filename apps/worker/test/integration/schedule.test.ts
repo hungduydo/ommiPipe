@@ -208,6 +208,28 @@ describe('schedule.plan (nuoikenh#85)', () => {
     expect(await plan('2027-09-07T00:05:00Z')).toMatchObject({ planned: 1, slotsCreated: 3 });
   });
 
+  it('a timezone change removes the empty future slots at once, keeps one that holds a draft, and one sweep refills at the new local times (TL on #85)', async () => {
+    const id = await channel({ timezone: 'Asia/Ho_Chi_Minh' });
+    await plan('2027-01-10T17:05:00Z'); // Monday 11 January, 00:05 in Ho Chi Minh City (UTC+7)
+    const before = await slots(id);
+    expect([count(before, 'post'), count(before, 'short')]).toEqual([7, 3]);
+    expect(before.filter((s) => s.kind === 'post').every((s) => s.slot_at.endsWith('T05:00Z'))).toBe(true); // 12:00 local
+    await holdWithDraft(id, '2027-01-12T05:00:00Z');
+
+    // Only the zone, as a settings edit sends it: the trigger must fire on this column by itself.
+    await rw.query(`update channels set timezone = 'Europe/London' where id = $1`, [id]);
+    expect(await slots(id)).toEqual([{ kind: 'post', slot_at: '2027-01-12T05:00Z', local_day: '2027-01-12' }]);
+    expect(await queued(id)).toBe(1);
+
+    expect(await plan('2027-01-11T00:10:00Z')).toMatchObject({ planned: 0, replanned: 1 }); // 00:10 in London
+    const after = (await slots(id)).filter((s) => s.slot_at !== '2027-01-12T05:00Z');
+    expect(after.filter((s) => s.kind === 'post').map((s) => s.slot_at)).toEqual(
+      Array.from({ length: 7 }, (_, i) => `2027-01-${String(11 + i).padStart(2, '0')}T12:00Z`), // 12:00 GMT, one a day
+    );
+    expect(after.filter((s) => s.kind === 'short').map((s) => s.slot_at)).toEqual(['2027-01-11T17:00Z', '2027-01-13T17:00Z', '2027-01-15T17:00Z']);
+    expect(await queued(id)).toBe(0);
+  });
+
   it('a YouTube channel at 3 posts a day gets no post slots, only its Shorts (PO and TL on #85)', async () => {
     const yt = await channel({ platform: 'youtube', plan: { posts_per_day: 3, shorts_per_week: 3 } });
     expect(await plan('2027-01-11T00:05:00Z')).toMatchObject({ planned: 1, slotsCreated: 3 });
