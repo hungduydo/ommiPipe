@@ -4,6 +4,13 @@
 import React, {useLayoutEffect, useMemo, useRef} from 'react';
 import {AbsoluteFill, Audio, CalculateMetadataFunction, Sequence, spring, staticFile, useCurrentFrame} from 'remotion';
 import {fontFamily} from './font';
+import {clamp01, follow, smooth} from './core/easing';
+import {ik} from './core/ik';
+import {REST, mixPose, sampleKeys} from './core/pose';
+import type {Pose, PoseField, PoseKey} from './core/pose';
+import {rng} from './core/rng';
+import {D2R, add, angOf, dirDeg, len, lerp, lerpV, mul, norm180, rot, sub, v} from './core/vec';
+import type {V} from './core/vec';
 
 /* ------------------------------ scene spec (JSON) ------------------------------ */
 
@@ -79,7 +86,6 @@ export type SceneSpec = {
   slots?: Record<string, {x: number; ground?: number; scale?: number}>;
 };
 
-export type PoseKey = Partial<Record<PoseField, number>>;
 export type MotionClip = {
   id: string;
   description?: string;
@@ -475,73 +481,6 @@ const useEnv = (S: SceneContext, e: Env) => {
 
 /* ------------------------------ utilities ------------------------------ */
 
-type V = {x: number; y: number};
-const v = (x: number, y: number): V => ({x, y});
-const add = (a: V, b: V) => v(a.x + b.x, a.y + b.y);
-const sub = (a: V, b: V) => v(a.x - b.x, a.y - b.y);
-const mul = (a: V, s: number) => v(a.x * s, a.y * s);
-const len = (a: V) => Math.hypot(a.x, a.y);
-const rot = (a: V, t: number) => v(a.x * Math.cos(t) - a.y * Math.sin(t), a.x * Math.sin(t) + a.y * Math.cos(t));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const lerpV = (a: V, b: V, t: number) => v(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
-const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
-const smooth = (t: number) => {
-  const c = clamp01(t);
-  return c * c * (3 - 2 * c);
-};
-const easeIn = (t: number) => clamp01(t) ** 3;
-
-// seeded random number: every render gives exactly the same result
-const rng = (seed: number) => () => {
-  seed |= 0;
-  seed = (seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-
-// 2-bone IK: returns the elbow/knee position. side picks the bend direction.
-// pole: direction the elbow/knee should point toward (pole vector, as in rigging tools).
-// minBend: minimum joint angle (degrees), so the elbow/knee doesn't over-fold.
-const ik = (root: V, target: V, a: number, b: number, pole: V, minBend = 35): {mid: V; end: V} => {
-  const d0 = sub(target, root);
-  const minD = Math.sqrt(a * a + b * b - 2 * a * b * Math.cos((minBend * Math.PI) / 180));
-  const d = Math.max(minD, Math.min(len(d0), a + b - 0.5));
-  const base = Math.atan2(d0.y, d0.x);
-  const cosA = (a * a + d * d - b * b) / (2 * a * d);
-  const alpha = Math.acos(Math.max(-1, Math.min(1, cosA)));
-  const m1 = add(root, v(Math.cos(base + alpha) * a, Math.sin(base + alpha) * a));
-  const m2 = add(root, v(Math.cos(base - alpha) * a, Math.sin(base - alpha) * a));
-  const dot = (m: V) => (m.x - root.x) * pole.x + (m.y - root.y) * pole.y;
-  const mid = dot(m1) >= dot(m2) ? m1 : m2;
-  const end = add(root, v(Math.cos(base) * d, Math.sin(base) * d));
-  return {mid, end};
-};
-
-// Deterministic spring: re-simulates from (f - window) to f, so any frame renders the same result.
-// Used for lag, momentum and settle (follow-through, overlapping action).
-const follow = (target: (t: number) => number, f: number, k = 0.3, damp = 0.6, window = 30) => {
-  let x = target(f - window);
-  let vel = 0;
-  for (let t = f - window + 1; t <= f; t++) {
-    vel = vel * damp + (target(t) - x) * k;
-    x += vel;
-  }
-  return x;
-};
-
-// Interpolate along an arc around the joint (shoulder), not a straight line (the "arcs" principle).
-// dir = 1: angle increases; -1: angle decreases. bulge: extend the arm further mid-swing.
-const arcLerp = (pivot: V, A: V, B: V, t: number, dir: 1 | -1, bulge = 0) => {
-  const a0 = Math.atan2(A.y - pivot.y, A.x - pivot.x);
-  let a1 = Math.atan2(B.y - pivot.y, B.x - pivot.x);
-  if (dir > 0) while (a1 < a0) a1 += Math.PI * 2;
-  else while (a1 > a0) a1 -= Math.PI * 2;
-  const r = lerp(len(sub(A, pivot)), len(sub(B, pivot)), t) + Math.sin(Math.PI * t) * bulge;
-  const ang = lerp(a0, a1, t);
-  return add(pivot, v(Math.cos(ang) * r, Math.sin(ang) * r));
-};
-
 /* ------------------------------ palette ------------------------------ */
 
 const INK = '#2b1610';
@@ -584,31 +523,8 @@ const capsulePath = (ctx: CanvasRenderingContext2D, A: V, B: V, r1: number, r2: 
 // - IK for legs so feet stay planted; IK is only also used for the left arm on the hip (hand "pinned" to the hip)
 // - pivots sit at the anatomical joints; positive angle = clockwise on screen
 
-const D2R = Math.PI / 180;
-const dirDeg = (deg: number) => v(Math.cos(deg * D2R), Math.sin(deg * D2R));
-const angOf = (a: V) => Math.atan2(a.y, a.x) / D2R;
-const norm180 = (d: number) => {
-  let x = d % 360;
-  if (x > 180) x -= 360;
-  if (x <= -180) x += 360;
-  return x;
-};
-
 const SIDE_STANCE = 22; // side view: far foot this far ahead of the hips, near foot this far behind
 const BONE = {spineLow: 170, chest: 165, neck: 150, clavDrop: 40, clav: 128, upper: 215, fore: 190, hand: 34};
-
-export type PoseField =
-  | 'rootX' | 'rootY' | 'rootTilt' | 'spine' | 'chest' | 'head' | 'clavL' | 'clavR'
-  | 'shL' | 'elL' | 'wrL' | 'shR' | 'elR' | 'wrR' | 'mallet'
-  | 'fLx' | 'fLy' | 'fRx' | 'fRy' | 'travel';
-// Angles in degrees, positive = clockwise on screen. See references/motions.md for every field.
-type Pose = Record<PoseField, number>;
-const KEYS: PoseField[] = ['rootX', 'rootY', 'rootTilt', 'spine', 'chest', 'head', 'clavL', 'clavR', 'shL', 'elL', 'wrL', 'shR', 'elR', 'wrR', 'mallet', 'fLx', 'fLy', 'fRx', 'fRy', 'travel'];
-const mixPose = (a: Pose, b: Pose, u: number): Pose => {
-  const o = {...a};
-  for (const k of KEYS) o[k] = lerp(a[k], b[k], u);
-  return o;
-};
 
 type Rig = {
   hip: V;
@@ -724,16 +640,6 @@ const NOFACE: Face = {mouth: 0, blink: false, look: v(0, 0), brow: 0, kiltSway: 
 
 /* ---- motion clips: data-driven key poses ---- */
 
-// Neutral standing pose; every key pose in a clip is written as changes from this.
-const REST: Pose = {rootX: 0, rootY: 0, rootTilt: 0, spine: 0, chest: 0, head: 0, clavL: 0, clavR: 0, shL: 10, elL: -8, wrL: 0, shR: -20, elR: 6, wrR: 32, mallet: -40, fLx: 0, fLy: 0, fRx: 0, fRy: 0, travel: 0};
-
-const EASE: Record<string, (t: number) => number> = {
-  linear: (t) => clamp01(t),
-  in: (t) => clamp01(t) ** 2,
-  out: (t) => 1 - (1 - clamp01(t)) ** 2,
-  inOut: smooth,
-};
-
 // Hand placed on a point with IK, converted back to FK angles (used by constraints and the contact solve).
 const armTo = (S: SceneContext, p: Pose, side: 'L' | 'R', target: V, pole: V, wr = 0): Pose => {
   const r = buildRig(S, p, NOFACE);
@@ -786,23 +692,8 @@ const resolvedKeys = (S: SceneContext, clip: MotionClip, travel: number): Pose[]
   return out;
 };
 
-const sampleClip = (S: SceneContext, clip: MotionClip, k: number, travel: number): Pose => {
-  const keys = resolvedKeys(S, clip, travel);
-  const ts = clip.keys.map((x) => x.t);
-  for (let i = 0; i < ts.length - 1; i++) {
-    if (k >= ts[i] && k < ts[i + 1]) {
-      const e = EASE[clip.keys[i].ease ?? 'inOut'] ?? smooth;
-      return mixPose(keys[i], keys[i + 1], e((k - ts[i]) / (ts[i + 1] - ts[i])));
-    }
-  }
-  // past the last key: loop back to the first key, or hold the last one
-  const last = ts.length - 1;
-  if (clip.loop !== false && ts[last] < 1) {
-    const e = EASE[clip.keys[last].ease ?? 'inOut'] ?? smooth;
-    return mixPose(keys[last], keys[0], e((k - ts[last]) / (1 + ts[0] - ts[last])));
-  }
-  return {...keys[last]};
-};
+const sampleClip = (S: SceneContext, clip: MotionClip, k: number, travel: number): Pose =>
+  sampleKeys(resolvedKeys(S, clip, travel), clip.keys, clip.loop !== false, k);
 
 // Where a held papyrus sheet sits: in front of the chest (further forward in profile).
 const sheetAt = (r: Rig, view: View) => add(r.neck, view === 'side' ? v(150, 195) : v(10, 215));
