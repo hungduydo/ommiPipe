@@ -6,7 +6,8 @@ export type Gesture = 'none' | 'open' | 'side';
 
 export type Mood = 'sunset' | 'dawn' | 'night' | 'day';
 
-export type Preset = 'giza' | 'giza-wide' | 'quarry' | 'river' | 'boat';
+// An environment id from the registry (src/canvas/environments/index.ts); validateSpec checks it.
+export type Preset = string;
 
 // giza: close-up work site (with stone block) · giza-wide: wide shot of the pyramid under construction · quarry: Tura quarry
 // river: riverbank watching a boat drift across · boat: standing on the deck of a stone barge
