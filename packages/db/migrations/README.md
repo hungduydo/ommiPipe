@@ -33,3 +33,6 @@ Tech Lead agrees otherwise (`test/integration/privileges.test.ts`).
 drafts, revisions and review decisions (data-model §10.1), the foreign keys from `audit_log` and `cost_ledger`
 to `channels`, the trigger that keeps niches from being deleted (D29), and the same-platform collision trigger
 on `draft_revisions` (§10.2).
+`0004_rights_eligibility` (nuoikenh#81) holds the append-only `rights_decisions` and `consents` (data-model §3), the
+`eligibility()` function of §4 without brand, atoms or review level (`checkEligibility()` in `src/eligibility.ts`),
+and `revoke_consent()`, the only change `app` can make to a consent.

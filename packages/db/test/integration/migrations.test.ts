@@ -44,7 +44,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the sixteen tables, the view and the five functions on an empty database', async () => {
+  it('create the eighteen tables, the view and the eight functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -55,6 +55,7 @@ describe('migrations', () => {
       { table_name: 'channel_drafts', table_type: 'BASE TABLE' },
       { table_name: 'channel_mode_changes', table_type: 'BASE TABLE' },
       { table_name: 'channels', table_type: 'BASE TABLE' },
+      { table_name: 'consents', table_type: 'BASE TABLE' },
       { table_name: 'core_content_versions', table_type: 'BASE TABLE' },
       { table_name: 'core_contents', table_type: 'BASE TABLE' },
       { table_name: 'cost_ledger', table_type: 'BASE TABLE' },
@@ -66,6 +67,7 @@ describe('migrations', () => {
       { table_name: 'policy_config_current', table_type: 'VIEW' },
       { table_name: 'policy_keys', table_type: 'BASE TABLE' },
       { table_name: 'review_decisions', table_type: 'BASE TABLE' },
+      { table_name: 'rights_decisions', table_type: 'BASE TABLE' },
       { table_name: 'sources', table_type: 'BASE TABLE' },
     ]);
     const functions = await db.pool.query<{ name: string; secdef: boolean }>(
@@ -73,9 +75,12 @@ describe('migrations', () => {
     );
     expect(functions.rows).toEqual([
       { name: 'draft_revisions_same_platform_collision', secdef: false },
+      { name: 'eligibility', secdef: false },
       { name: 'niches_never_deleted', secdef: false },
       { name: 'release_legal_hold', secdef: true },
       { name: 'retention_audit_purge', secdef: true },
+      { name: 'revoke_consent', secdef: true },
+      { name: 'rights_decisions_subject_exists', secdef: false },
       { name: 'set_policy', secdef: true },
     ]);
   });
@@ -103,6 +108,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 4 });
+    expect(applied.rows[0]).toEqual({ n: 5 });
   });
 });

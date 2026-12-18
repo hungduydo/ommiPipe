@@ -1,4 +1,5 @@
 export { createDb, type Db } from './client.js';
+export { checkEligibility, type Eligibility, type EligibilityInput, type EligibilityPlatform, type SubjectEligibility } from './eligibility.js';
 export { checkDatabase, type DbHealth, type Queryable } from './health.js';
 export { urlSha256 } from './library.js';
 export {
