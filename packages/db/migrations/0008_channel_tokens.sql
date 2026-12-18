@@ -102,17 +102,19 @@ GRANT SELECT, INSERT ON oauth_state_uses TO app;
 --> statement-breakpoint
 
 -- The only way to read an envelope. It returns ciphertext, never plaintext: Node decrypts with the KEK,
--- which the database never sees. A dump alone cannot be decrypted.
+-- which the database never sees. A dump alone cannot be decrypted. pg_temp is last in search_path and the
+-- table is schema-qualified, so a caller's temp channel_tokens cannot hand back a planted envelope (TL
+-- review of nuoikenh#86).
 CREATE FUNCTION decrypt_token(p_channel_id uuid)
   RETURNS TABLE (platform platform, key_id text, ciphertext bytea, token_iv bytea, token_tag bytea,
                  dek_wrapped bytea, dek_iv bytea, dek_tag bytea)
   LANGUAGE sql
   STABLE
   SECURITY DEFINER
-  SET search_path = pg_catalog, public
+  SET search_path = pg_catalog, public, pg_temp
 AS $$
   SELECT t.platform, t.key_id, t.ciphertext, t.token_iv, t.token_tag, t.dek_wrapped, t.dek_iv, t.dek_tag
-    FROM channel_tokens t
+    FROM public.channel_tokens t
    WHERE t.channel_id = p_channel_id
 $$;
 --> statement-breakpoint

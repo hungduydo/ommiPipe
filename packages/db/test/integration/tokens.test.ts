@@ -3,6 +3,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import {
   channelAccess,
+  encryptToken,
   fetchToken,
   holdDispatchForToken,
   listTokens,
@@ -113,6 +114,33 @@ describe('channel tokens (nuoikenh#86)', () => {
       expect(raw.rows[0]!.ciphertext.toString('utf8')).not.toContain(TOKEN);
       const dump = await db.pool.query(`select row_to_json(t)::text as row from channel_tokens t where channel_id = $1`, [channelId]);
       expect(dump.rows[0].row).not.toContain(TOKEN);
+    });
+
+    it('a temp channel_tokens on the caller\'s session cannot plant an envelope: decrypt_token() reads public.channel_tokens (TL review)', async () => {
+      const channelId = await stored();
+      // The strongest case: the planted envelope is valid for this channel and key, so it would decrypt.
+      const planted = encryptToken({ token: 'planted-token', channelId, platform: 'facebook' }, kek);
+      const attacker = new pg.Client({ connectionString: db.connectorUrl });
+      await attacker.connect();
+      try {
+        await attacker.query(
+          `create temp table channel_tokens (channel_id uuid, platform platform, key_id text, ciphertext bytea, token_iv bytea, token_tag bytea,
+             dek_wrapped bytea, dek_iv bytea, dek_tag bytea)`,
+        );
+        await attacker.query(`insert into pg_temp.channel_tokens values ($1, 'facebook', $2, $3, $4, $5, $6, $7, $8)`, [
+          channelId,
+          planted.keyId,
+          planted.ciphertext,
+          planted.tokenIv,
+          planted.tokenTag,
+          planted.dekWrapped,
+          planted.dekIv,
+          planted.dekTag,
+        ]);
+        await expect(fetchToken(attacker, channelId, [kek])).resolves.toEqual({ token: TOKEN, platform: 'facebook' });
+      } finally {
+        await attacker.end();
+      }
     });
 
     it('returns undefined for a channel with no token', async () => {
