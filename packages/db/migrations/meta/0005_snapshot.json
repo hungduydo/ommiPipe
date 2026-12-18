@@ -1,0 +1,2327 @@
+{
+  "id": "3aeb8bbe-7ada-4550-beb5-cebabb78a6ca",
+  "prevId": "c0100dde-44e5-42ba-8712-cec952fd5101",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.assets": {
+      "name": "assets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_key": {
+          "name": "storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "originator": {
+          "name": "originator",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "c2pa_present": {
+          "name": "c2pa_present",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provenance_gaps": {
+          "name": "provenance_gaps",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "assets_sha256_unique": {
+          "name": "assets_sha256_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sha256"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "assets_kind_known": {
+          "name": "assets_kind_known",
+          "value": "kind IN ('image', 'video', 'audio', 'font', 'logo', 'template', 'character', 'set', 'prop')"
+        },
+        "assets_storage_key_not_blank": {
+          "name": "assets_storage_key_not_blank",
+          "value": "storage_key ~ '\\S'"
+        },
+        "assets_sha256_length": {
+          "name": "assets_sha256_length",
+          "value": "octet_length(sha256) = 32"
+        },
+        "assets_originator_not_blank": {
+          "name": "assets_originator_not_blank",
+          "value": "originator IS NULL OR originator ~ '\\S'"
+        },
+        "assets_provenance_gaps_entries": {
+          "name": "assets_provenance_gaps_entries",
+          "value": "array_position(provenance_gaps, NULL) IS NULL AND array_position(provenance_gaps, '') IS NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.audit_log": {
+      "name": "audit_log",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "actor_kind": {
+          "name": "actor_kind",
+          "type": "actor_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_type": {
+          "name": "subject_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audit_log_occurred_at_idx": {
+          "name": "audit_log_occurred_at_idx",
+          "columns": [
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_log_channel_occurred_at_idx": {
+          "name": "audit_log_channel_occurred_at_idx",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_log_subject_idx": {
+          "name": "audit_log_subject_idx",
+          "columns": [
+            {
+              "expression": "subject_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "audit_log_channel_id_channels_id_fk": {
+          "name": "audit_log_channel_id_channels_id_fk",
+          "tableFrom": "audit_log",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_log_actor_not_empty": {
+          "name": "audit_log_actor_not_empty",
+          "value": "actor <> ''"
+        },
+        "audit_log_action_not_empty": {
+          "name": "audit_log_action_not_empty",
+          "value": "action <> ''"
+        },
+        "audit_log_subject_type_not_empty": {
+          "name": "audit_log_subject_type_not_empty",
+          "value": "subject_type <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.channel_drafts": {
+      "name": "channel_drafts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "core_content_version_id": {
+          "name": "core_content_version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "draft_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slot_at": {
+          "name": "slot_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "draft_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hold_reason": {
+          "name": "hold_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_revision": {
+          "name": "current_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "approved_revision": {
+          "name": "approved_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "channel_drafts_core_content_version_idx": {
+          "name": "channel_drafts_core_content_version_idx",
+          "columns": [
+            {
+              "expression": "core_content_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "channel_drafts_channel_id_channels_id_fk": {
+          "name": "channel_drafts_channel_id_channels_id_fk",
+          "tableFrom": "channel_drafts",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "channel_drafts_core_content_version_id_core_content_versions_id_fk": {
+          "name": "channel_drafts_core_content_version_id_core_content_versions_id_fk",
+          "tableFrom": "channel_drafts",
+          "tableTo": "core_content_versions",
+          "columnsFrom": [
+            "core_content_version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "channel_drafts_channel_id_unique": {
+          "name": "channel_drafts_channel_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "channel_id",
+            "id"
+          ]
+        },
+        "channel_drafts_channel_kind_slot_unique": {
+          "name": "channel_drafts_channel_kind_slot_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "channel_id",
+            "kind",
+            "slot_at"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "channel_drafts_current_revision_positive": {
+          "name": "channel_drafts_current_revision_positive",
+          "value": "current_revision > 0"
+        },
+        "channel_drafts_approved_revision_range": {
+          "name": "channel_drafts_approved_revision_range",
+          "value": "approved_revision IS NULL OR approved_revision BETWEEN 1 AND current_revision"
+        },
+        "channel_drafts_hold_reason_not_blank": {
+          "name": "channel_drafts_hold_reason_not_blank",
+          "value": "hold_reason IS NULL OR hold_reason ~ '\\S'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.channel_mode_changes": {
+      "name": "channel_mode_changes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_mode": {
+          "name": "from_mode",
+          "type": "review_mode",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_mode": {
+          "name": "to_mode",
+          "type": "review_mode",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_kind": {
+          "name": "actor_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "warning_id": {
+          "name": "warning_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "channel_mode_changes_channel_id_channels_id_fk": {
+          "name": "channel_mode_changes_channel_id_channels_id_fk",
+          "tableFrom": "channel_mode_changes",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "channel_mode_changes_warning_same_channel_fk": {
+          "name": "channel_mode_changes_warning_same_channel_fk",
+          "tableFrom": "channel_mode_changes",
+          "tableTo": "platform_warnings",
+          "columnsFrom": [
+            "channel_id",
+            "warning_id"
+          ],
+          "columnsTo": [
+            "channel_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_mode_changes_actor_kind_known": {
+          "name": "channel_mode_changes_actor_kind_known",
+          "value": "actor_kind IN ('owner', 'system')"
+        },
+        "channel_mode_changes_owner_has_actor_id": {
+          "name": "channel_mode_changes_owner_has_actor_id",
+          "value": "(actor_kind = 'owner') = (actor_id IS NOT NULL)"
+        },
+        "channel_mode_changes_reason_not_blank": {
+          "name": "channel_mode_changes_reason_not_blank",
+          "value": "reason ~ '\\S'"
+        },
+        "channel_mode_changes_mode_changes": {
+          "name": "channel_mode_changes_mode_changes",
+          "value": "from_mode <> to_mode"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.channel_niche_periods": {
+      "name": "channel_niche_periods",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "niche_id": {
+          "name": "niche_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_date": {
+          "name": "from_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_date": {
+          "name": "to_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "channel_niche_periods_one_open": {
+          "name": "channel_niche_periods_one_open",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "to_date IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "channel_niche_periods_channel_from_idx": {
+          "name": "channel_niche_periods_channel_from_idx",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "from_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "channel_niche_periods_niche_idx": {
+          "name": "channel_niche_periods_niche_idx",
+          "columns": [
+            {
+              "expression": "niche_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "channel_niche_periods_channel_id_channels_id_fk": {
+          "name": "channel_niche_periods_channel_id_channels_id_fk",
+          "tableFrom": "channel_niche_periods",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "channel_niche_periods_niche_id_niches_id_fk": {
+          "name": "channel_niche_periods_niche_id_niches_id_fk",
+          "tableFrom": "channel_niche_periods",
+          "tableTo": "niches",
+          "columnsFrom": [
+            "niche_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_niche_periods_order": {
+          "name": "channel_niche_periods_order",
+          "value": "to_date IS NULL OR to_date >= from_date"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.channel_status_periods": {
+      "name": "channel_status_periods",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_ts": {
+          "name": "from_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_ts": {
+          "name": "to_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "channel_status_periods_one_open": {
+          "name": "channel_status_periods_one_open",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "to_ts IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "channel_status_periods_channel_from_idx": {
+          "name": "channel_status_periods_channel_from_idx",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "from_ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "channel_status_periods_channel_id_channels_id_fk": {
+          "name": "channel_status_periods_channel_id_channels_id_fk",
+          "tableFrom": "channel_status_periods",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_status_periods_status_known": {
+          "name": "channel_status_periods_status_known",
+          "value": "status IN ('setup', 'active', 'paused', 'closed')"
+        },
+        "channel_status_periods_order": {
+          "name": "channel_status_periods_order",
+          "value": "to_ts IS NULL OR to_ts >= from_ts"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.channel_tokens": {
+      "name": "channel_tokens",
+      "schema": "",
+      "columns": {
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "platform": {
+          "name": "platform",
+          "type": "platform",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_id": {
+          "name": "key_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ciphertext": {
+          "name": "ciphertext",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_iv": {
+          "name": "token_iv",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_tag": {
+          "name": "token_tag",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dek_wrapped": {
+          "name": "dek_wrapped",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dek_iv": {
+          "name": "dek_iv",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dek_tag": {
+          "name": "dek_tag",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scopes": {
+          "name": "scopes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refreshed_at": {
+          "name": "refreshed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_check_ok": {
+          "name": "last_check_ok",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_checked_at": {
+          "name": "last_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_check_reason": {
+          "name": "last_check_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "channel_tokens_channel_platform_fk": {
+          "name": "channel_tokens_channel_platform_fk",
+          "tableFrom": "channel_tokens",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id",
+            "platform"
+          ],
+          "columnsTo": [
+            "id",
+            "platform"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_tokens_key_id_not_blank": {
+          "name": "channel_tokens_key_id_not_blank",
+          "value": "key_id ~ '\\S'"
+        },
+        "channel_tokens_ciphertext_not_empty": {
+          "name": "channel_tokens_ciphertext_not_empty",
+          "value": "length(ciphertext) > 0"
+        },
+        "channel_tokens_iv_lengths": {
+          "name": "channel_tokens_iv_lengths",
+          "value": "length(token_iv) = 12 AND length(dek_iv) = 12"
+        },
+        "channel_tokens_tag_lengths": {
+          "name": "channel_tokens_tag_lengths",
+          "value": "length(token_tag) = 16 AND length(dek_tag) = 16"
+        },
+        "channel_tokens_dek_length": {
+          "name": "channel_tokens_dek_length",
+          "value": "length(dek_wrapped) = 32"
+        },
+        "channel_tokens_scopes_no_null": {
+          "name": "channel_tokens_scopes_no_null",
+          "value": "array_position(scopes, NULL) IS NULL"
+        },
+        "channel_tokens_failed_check_has_reason": {
+          "name": "channel_tokens_failed_check_has_reason",
+          "value": "(last_check_ok IS FALSE) = (last_check_reason IS NOT NULL)"
+        },
+        "channel_tokens_checked_together": {
+          "name": "channel_tokens_checked_together",
+          "value": "(last_check_ok IS NULL) = (last_checked_at IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.channels": {
+      "name": "channels",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "niche_id": {
+          "name": "niche_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "platform": {
+          "name": "platform",
+          "type": "platform",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_account_id": {
+          "name": "external_account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "language": {
+          "name": "language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "timezone": {
+          "name": "timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "review_mode": {
+          "name": "review_mode",
+          "type": "review_mode",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'review_first'"
+        },
+        "posting_plan": {
+          "name": "posting_plan",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{\"posts_per_day\":1,\"shorts_per_week\":3}'::jsonb"
+        },
+        "token_ref": {
+          "name": "token_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nurtured_from": {
+          "name": "nurtured_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "channels_niche_id_niches_id_fk": {
+          "name": "channels_niche_id_niches_id_fk",
+          "tableFrom": "channels",
+          "tableTo": "niches",
+          "columnsFrom": [
+            "niche_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "channels_platform_account_unique": {
+          "name": "channels_platform_account_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "platform",
+            "external_account_id"
+          ]
+        },
+        "channels_id_platform_unique": {
+          "name": "channels_id_platform_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "platform"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "channels_external_account_id_not_blank": {
+          "name": "channels_external_account_id_not_blank",
+          "value": "external_account_id ~ '\\S'"
+        },
+        "channels_display_name_not_blank": {
+          "name": "channels_display_name_not_blank",
+          "value": "display_name ~ '\\S'"
+        },
+        "channels_language_tag": {
+          "name": "channels_language_tag",
+          "value": "language ~ '^[a-z]{2}(-[A-Z]{2})?$'"
+        },
+        "channels_timezone_not_blank": {
+          "name": "channels_timezone_not_blank",
+          "value": "timezone ~ '\\S'"
+        },
+        "channels_posting_plan_range": {
+          "name": "channels_posting_plan_range",
+          "value": "jsonb_typeof(posting_plan) = 'object' AND CASE WHEN jsonb_typeof(posting_plan->'posts_per_day') = 'number' THEN (posting_plan->'posts_per_day')::numeric IN (0, 1, 2, 3) ELSE false END AND CASE WHEN jsonb_typeof(posting_plan->'shorts_per_week') = 'number' THEN (posting_plan->'shorts_per_week')::numeric IN (0, 1, 2, 3, 4, 5, 6, 7) ELSE false END"
+        },
+        "channels_token_ref_not_blank": {
+          "name": "channels_token_ref_not_blank",
+          "value": "token_ref IS NULL OR token_ref ~ '\\S'"
+        },
+        "channels_status_known": {
+          "name": "channels_status_known",
+          "value": "status IN ('setup', 'active', 'paused', 'closed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.core_content_versions": {
+      "name": "core_content_versions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "core_content_id": {
+          "name": "core_content_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brief": {
+          "name": "brief",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "policy_version": {
+          "name": "policy_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "core_content_versions_core_content_id_core_contents_id_fk": {
+          "name": "core_content_versions_core_content_id_core_contents_id_fk",
+          "tableFrom": "core_content_versions",
+          "tableTo": "core_contents",
+          "columnsFrom": [
+            "core_content_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "core_content_versions_core_version_unique": {
+          "name": "core_content_versions_core_version_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "core_content_id",
+            "version"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "core_content_versions_version_positive": {
+          "name": "core_content_versions_version_positive",
+          "value": "version > 0"
+        },
+        "core_content_versions_brief_object": {
+          "name": "core_content_versions_brief_object",
+          "value": "jsonb_typeof(brief) = 'object'"
+        },
+        "core_content_versions_policy_version_not_blank": {
+          "name": "core_content_versions_policy_version_not_blank",
+          "value": "policy_version ~ '\\S'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.core_contents": {
+      "name": "core_contents",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "niche_id": {
+          "name": "niche_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "language": {
+          "name": "language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "core_contents_niche_id_niches_id_fk": {
+          "name": "core_contents_niche_id_niches_id_fk",
+          "tableFrom": "core_contents",
+          "tableTo": "niches",
+          "columnsFrom": [
+            "niche_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "core_contents_niche_language_topic_unique": {
+          "name": "core_contents_niche_language_topic_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "niche_id",
+            "language",
+            "topic_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "core_contents_language_tag": {
+          "name": "core_contents_language_tag",
+          "value": "language ~ '^[a-z]{2}(-[A-Z]{2})?$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.cost_ledger": {
+      "name": "cost_ledger",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "cost_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "units": {
+          "name": "units",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_usd": {
+          "name": "cost_usd",
+          "type": "numeric(12, 6)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "cost_ledger_occurred_at_idx": {
+          "name": "cost_ledger_occurred_at_idx",
+          "columns": [
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cost_ledger_channel_occurred_at_idx": {
+          "name": "cost_ledger_channel_occurred_at_idx",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "cost_ledger_channel_id_channels_id_fk": {
+          "name": "cost_ledger_channel_id_channels_id_fk",
+          "tableFrom": "cost_ledger",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "cost_ledger_provider_not_empty": {
+          "name": "cost_ledger_provider_not_empty",
+          "value": "provider <> ''"
+        },
+        "cost_ledger_units_not_negative": {
+          "name": "cost_ledger_units_not_negative",
+          "value": "units >= 0"
+        },
+        "cost_ledger_unit_not_empty": {
+          "name": "cost_ledger_unit_not_empty",
+          "value": "unit <> ''"
+        },
+        "cost_ledger_cost_usd_not_negative": {
+          "name": "cost_ledger_cost_usd_not_negative",
+          "value": "cost_usd >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.draft_revisions": {
+      "name": "draft_revisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "draft_id": {
+          "name": "draft_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body_sha256": {
+          "name": "body_sha256",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "media_item_ids": {
+          "name": "media_item_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "voice_profile_id": {
+          "name": "voice_profile_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "draft_revisions_draft_same_channel_fk": {
+          "name": "draft_revisions_draft_same_channel_fk",
+          "tableFrom": "draft_revisions",
+          "tableTo": "channel_drafts",
+          "columnsFrom": [
+            "channel_id",
+            "draft_id"
+          ],
+          "columnsTo": [
+            "channel_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "draft_revisions_draft_revision_unique": {
+          "name": "draft_revisions_draft_revision_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "draft_id",
+            "revision"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "draft_revisions_revision_positive": {
+          "name": "draft_revisions_revision_positive",
+          "value": "revision > 0"
+        },
+        "draft_revisions_body_sha256_length": {
+          "name": "draft_revisions_body_sha256_length",
+          "value": "octet_length(body_sha256) = 32"
+        },
+        "draft_revisions_media_item_ids_no_null": {
+          "name": "draft_revisions_media_item_ids_no_null",
+          "value": "array_position(media_item_ids, NULL) IS NULL"
+        },
+        "draft_revisions_created_by_not_blank": {
+          "name": "draft_revisions_created_by_not_blank",
+          "value": "created_by ~ '\\S'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.legal_holds": {
+      "name": "legal_holds",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "basis": {
+          "name": "basis",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subject_type": {
+          "name": "subject_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "covers_from": {
+          "name": "covers_from",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "covers_to": {
+          "name": "covers_to",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "until": {
+          "name": "until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "legal_holds_basis_not_empty": {
+          "name": "legal_holds_basis_not_empty",
+          "value": "basis <> ''"
+        },
+        "legal_holds_set_by_not_empty": {
+          "name": "legal_holds_set_by_not_empty",
+          "value": "set_by <> ''"
+        },
+        "legal_holds_subject_type_not_empty": {
+          "name": "legal_holds_subject_type_not_empty",
+          "value": "subject_type <> ''"
+        },
+        "legal_holds_subject_id_not_empty": {
+          "name": "legal_holds_subject_id_not_empty",
+          "value": "subject_id <> ''"
+        },
+        "legal_holds_until_after_created": {
+          "name": "legal_holds_until_after_created",
+          "value": "until is null or until > created_at"
+        },
+        "legal_holds_released_after_created": {
+          "name": "legal_holds_released_after_created",
+          "value": "released_at is null or released_at >= created_at"
+        },
+        "legal_holds_covers_range": {
+          "name": "legal_holds_covers_range",
+          "value": "covers_from is null or covers_to is null or covers_to > covers_from"
+        },
+        "legal_holds_subject_id_needs_type": {
+          "name": "legal_holds_subject_id_needs_type",
+          "value": "subject_id is null or subject_type is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.niches": {
+      "name": "niches",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "niches_name_lower_unique": {
+          "name": "niches_name_lower_unique",
+          "columns": [
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "niches_name_not_blank": {
+          "name": "niches_name_not_blank",
+          "value": "name ~ '\\S'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.oauth_state_uses": {
+      "name": "oauth_state_uses",
+      "schema": "",
+      "columns": {
+        "nonce": {
+          "name": "nonce",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "platform": {
+          "name": "platform",
+          "type": "platform",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "oauth_state_uses_nonce_format": {
+          "name": "oauth_state_uses_nonce_format",
+          "value": "nonce ~ '^[A-Za-z0-9_-]{22,64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.platform_warnings": {
+      "name": "platform_warnings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "platform_message": {
+          "name": "platform_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_ref": {
+          "name": "external_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_by": {
+          "name": "recorded_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "platform_warnings_channel_id_channels_id_fk": {
+          "name": "platform_warnings_channel_id_channels_id_fk",
+          "tableFrom": "platform_warnings",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "platform_warnings_channel_id_unique": {
+          "name": "platform_warnings_channel_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "channel_id",
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "platform_warnings_source_known": {
+          "name": "platform_warnings_source_known",
+          "value": "source IN ('owner_entry', 'adapter_error')"
+        },
+        "platform_warnings_recorded_by_matches_source": {
+          "name": "platform_warnings_recorded_by_matches_source",
+          "value": "(source = 'owner_entry') = (recorded_by IS NOT NULL)"
+        },
+        "platform_warnings_platform_message_not_blank": {
+          "name": "platform_warnings_platform_message_not_blank",
+          "value": "platform_message ~ '\\S'"
+        },
+        "platform_warnings_external_ref_not_blank": {
+          "name": "platform_warnings_external_ref_not_blank",
+          "value": "external_ref IS NULL OR external_ref ~ '\\S'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.policy_config": {
+      "name": "policy_config",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_by_kind": {
+          "name": "changed_by_kind",
+          "type": "actor_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_by": {
+          "name": "changed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "policy_config_key_policy_keys_key_fk": {
+          "name": "policy_config_key_policy_keys_key_fk",
+          "tableFrom": "policy_config",
+          "tableTo": "policy_keys",
+          "columnsFrom": [
+            "key"
+          ],
+          "columnsTo": [
+            "key"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "policy_config_key_version_unique": {
+          "name": "policy_config_key_version_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "key",
+            "version"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "policy_config_version_positive": {
+          "name": "policy_config_version_positive",
+          "value": "version > 0"
+        },
+        "policy_config_changed_by_not_empty": {
+          "name": "policy_config_changed_by_not_empty",
+          "value": "changed_by <> ''"
+        },
+        "policy_config_reason_not_empty": {
+          "name": "policy_config_reason_not_empty",
+          "value": "reason <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.policy_keys": {
+      "name": "policy_keys",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value_schema": {
+          "name": "value_schema",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "policy_keys_key_format": {
+          "name": "policy_keys_key_format",
+          "value": "key ~ '^[a-z][a-z0-9_.]*$'"
+        },
+        "policy_keys_description_not_empty": {
+          "name": "policy_keys_description_not_empty",
+          "value": "description <> ''"
+        },
+        "policy_keys_value_schema_not_empty": {
+          "name": "policy_keys_value_schema_not_empty",
+          "value": "value_schema <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.review_decisions": {
+      "name": "review_decisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "draft_id": {
+          "name": "draft_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision": {
+          "name": "decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "review_decisions_draft_same_channel_fk": {
+          "name": "review_decisions_draft_same_channel_fk",
+          "tableFrom": "review_decisions",
+          "tableTo": "channel_drafts",
+          "columnsFrom": [
+            "channel_id",
+            "draft_id"
+          ],
+          "columnsTo": [
+            "channel_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "review_decisions_revision_fk": {
+          "name": "review_decisions_revision_fk",
+          "tableFrom": "review_decisions",
+          "tableTo": "draft_revisions",
+          "columnsFrom": [
+            "draft_id",
+            "revision"
+          ],
+          "columnsTo": [
+            "draft_id",
+            "revision"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "review_decisions_decision_known": {
+          "name": "review_decisions_decision_known",
+          "value": "decision IN ('approve', 'reject', 'edit')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.sources": {
+      "name": "sources",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "url_sha256": {
+          "name": "url_sha256",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_sha256": {
+          "name": "content_sha256",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "originator": {
+          "name": "originator",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fetched_at": {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provenance_gaps": {
+          "name": "provenance_gaps",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sources_url_sha256_unique": {
+          "name": "sources_url_sha256_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "url_sha256"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sources_url_not_blank": {
+          "name": "sources_url_not_blank",
+          "value": "url IS NULL OR url ~ '\\S'"
+        },
+        "sources_url_sha256_matches_url": {
+          "name": "sources_url_sha256_matches_url",
+          "value": "url_sha256 IS NOT DISTINCT FROM sha256(convert_to(url, 'UTF8'))"
+        },
+        "sources_content_sha256_length": {
+          "name": "sources_content_sha256_length",
+          "value": "octet_length(content_sha256) = 32"
+        },
+        "sources_originator_not_blank": {
+          "name": "sources_originator_not_blank",
+          "value": "originator IS NULL OR originator ~ '\\S'"
+        },
+        "sources_provenance_gaps_entries": {
+          "name": "sources_provenance_gaps_entries",
+          "value": "array_position(provenance_gaps, NULL) IS NULL AND array_position(provenance_gaps, '') IS NULL"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.actor_kind": {
+      "name": "actor_kind",
+      "schema": "public",
+      "values": [
+        "owner",
+        "system",
+        "job"
+      ]
+    },
+    "public.attempt_outcome": {
+      "name": "attempt_outcome",
+      "schema": "public",
+      "values": [
+        "pending",
+        "succeeded",
+        "failed",
+        "uncertain"
+      ]
+    },
+    "public.cost_kind": {
+      "name": "cost_kind",
+      "schema": "public",
+      "values": [
+        "llm",
+        "embedding",
+        "tts",
+        "render",
+        "crawl",
+        "publish",
+        "storage"
+      ]
+    },
+    "public.draft_kind": {
+      "name": "draft_kind",
+      "schema": "public",
+      "values": [
+        "post",
+        "short"
+      ]
+    },
+    "public.draft_status": {
+      "name": "draft_status",
+      "schema": "public",
+      "values": [
+        "drafting",
+        "awaiting_review",
+        "approved",
+        "scheduled",
+        "dispatching",
+        "published",
+        "rejected",
+        "held",
+        "missed",
+        "manual_required",
+        "failed"
+      ]
+    },
+    "public.no_expiry_reason": {
+      "name": "no_expiry_reason",
+      "schema": "public",
+      "values": [
+        "reviewed_open_ended",
+        "unresolved"
+      ]
+    },
+    "public.platform": {
+      "name": "platform",
+      "schema": "public",
+      "values": [
+        "facebook",
+        "threads",
+        "youtube"
+      ]
+    },
+    "public.pub_event_kind": {
+      "name": "pub_event_kind",
+      "schema": "public",
+      "values": [
+        "confirmed",
+        "deletion_confirmed",
+        "observed_forbidden",
+        "observed_timeout",
+        "reconciled",
+        "rights_hold"
+      ]
+    },
+    "public.review_mode": {
+      "name": "review_mode",
+      "schema": "public",
+      "values": [
+        "review_first",
+        "auto_publish"
+      ]
+    },
+    "public.rights_class": {
+      "name": "rights_class",
+      "schema": "public",
+      "values": [
+        "OWNED",
+        "LICENSED",
+        "FACT",
+        "THIRD_PARTY",
+        "UNKNOWN"
+      ]
+    },
+    "public.rights_verdict": {
+      "name": "rights_verdict",
+      "schema": "public",
+      "values": [
+        "eligible",
+        "ineligible"
+      ]
+    }
+  },
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {
+    "public.policy_config_current": {
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_by_kind": {
+          "name": "changed_by_kind",
+          "type": "actor_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_by": {
+          "name": "changed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "name": "policy_config_current",
+      "schema": "public",
+      "isExisting": true,
+      "materialized": false
+    }
+  },
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

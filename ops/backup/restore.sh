@@ -41,7 +41,9 @@ fetch() { s3 s3 cp --only-show-errors "s3://$BACKUP_BUCKET/$key" - | age -d -i "
 #    runs the restore and gives objects back to app_rw. A backup with no grants (ACL entries) was taken
 #    with --no-privileges before nuoikenh#79; pg_dump keeps owners in a custom-format dump anyway, so the
 #    missing grants are what identify it.
-toc="$(fetch | pg_restore --list)"
+# pg_restore --list stops reading after the table of contents; drain the rest of the stream, or age gets
+# SIGPIPE once the dump is larger than the pipe buffer and pipefail fails the pre-check with 141.
+toc="$(fetch | { pg_restore --list; rc=$?; cat >/dev/null; exit "$rc"; })"
 if ! grep -qE '^[0-9]+; [0-9]+ [0-9]+ ACL ' <<<"$toc"; then
   log error "backup $key has no grants: it was taken before nuoikenh#79 and is not restorable (runbook §6). Nothing was changed."
   exit 3

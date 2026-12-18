@@ -3,6 +3,11 @@ import type { SqlClient } from './sql.js';
 
 /** The login role of the api and worker (nuoikenh#78): a member of `app`, owner of `pgboss` only. */
 export const RUNTIME_ROLE = 'app_rw';
+/**
+ * The login of the worker's token jobs (nuoikenh#86): a member of `app` and `connector`, so it may
+ * fetch a token envelope through `decrypt_token()`. `app_rw` may not.
+ */
+export const CONNECTOR_ROLE = 'connector_rw';
 /** The schema pg-boss uses. Created by migration 0001_runtime_role, owned by `app_rw`. */
 export const PGBOSS_SCHEMA = 'pgboss';
 
@@ -15,17 +20,22 @@ export const PGBOSS_SCHEMA = 'pgboss';
  * "tuple concurrently updated" (XX000). That is retried a few times with a short, growing delay.
  * Any other error, and the last failed attempt, is thrown.
  */
-export async function setRuntimePassword(
-  db: SqlClient,
-  password: string,
-  options: { attempts?: number; sleep?: (ms: number) => Promise<void> } = {},
-): Promise<void> {
-  if (password.trim() === '') throw new Error(`the ${RUNTIME_ROLE} password is empty`);
+export const setRuntimePassword = (db: SqlClient, password: string, options: PasswordOptions = {}): Promise<void> =>
+  setLoginPassword(db, RUNTIME_ROLE, password, options);
+
+export interface PasswordOptions {
+  attempts?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** The same for a service login: `app_rw` or `connector_rw` (nuoikenh#86). */
+export async function setLoginPassword(db: SqlClient, role: typeof RUNTIME_ROLE | typeof CONNECTOR_ROLE, password: string, options: PasswordOptions = {}): Promise<void> {
+  if (password.trim() === '') throw new Error(`the ${role} password is empty`);
   const attempts = options.attempts ?? 8;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   for (let attempt = 1; ; attempt++) {
     try {
-      await db.query(`alter role ${RUNTIME_ROLE} password ${pg.escapeLiteral(password)}`);
+      await db.query(`alter role ${role} password ${pg.escapeLiteral(password)}`);
       return;
     } catch (error) {
       if (!isConcurrentRoleUpdate(error) || attempt >= attempts) throw error;

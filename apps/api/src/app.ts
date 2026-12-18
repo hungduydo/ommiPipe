@@ -1,13 +1,34 @@
 import type { DbHealth, SqlClient } from '@nuoikenh/db';
-import Fastify, { type FastifyServerOptions } from 'fastify';
+import Fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import { registerChannelRoutes } from './routes/channels.js';
+import { registerOAuthRoutes, type OAuthDeps } from './routes/oauth.js';
 
 export interface AppDeps {
   checkDb: () => Promise<DbHealth>;
   logger?: FastifyServerOptions['logger'];
   /** The app_rw pool. Without it only /healthz is served (the unit tests of the health check). */
   db?: SqlClient;
+  /** Meta OAuth (nuoikenh#86). Without it the OAuth routes are not served. Needs `db`. */
+  oauth?: OAuthDeps;
 }
+
+/**
+ * Request URLs are logged with every query value replaced: an OAuth callback carries the code and
+ * the state there (nuoikenh#86), and no other route needs its query values in a log line.
+ */
+export const redactUrl = (url: string): string => {
+  const at = url.indexOf('?');
+  if (at < 0) return url;
+  const names = [...new URLSearchParams(url.slice(at + 1)).keys()];
+  return `${url.slice(0, at)}?${names.map((name) => `${encodeURIComponent(name)}=[redacted]`).join('&')}`;
+};
+
+const requestSerializer = (request: FastifyRequest) => ({
+  method: request.method,
+  url: redactUrl(request.url),
+  host: request.host,
+  remoteAddress: request.ip,
+});
 
 export interface HealthBody {
   status: 'ok' | 'error';
@@ -15,8 +36,10 @@ export interface HealthBody {
   db: 'up' | 'down';
 }
 
-export function buildApp({ checkDb, logger = false, db }: AppDeps) {
-  const app = Fastify({ logger });
+export function buildApp({ checkDb, logger = false, db, oauth }: AppDeps) {
+  const app = Fastify({
+    logger: logger && { ...(logger === true ? {} : logger), serializers: { ...(logger === true ? {} : logger.serializers), req: requestSerializer } },
+  });
 
   // 200 when the database answers, 503 otherwise. The failure reason is logged, not returned,
   // because /healthz is reachable from outside once the VPS exists (deployment.md §2).
@@ -33,6 +56,7 @@ export function buildApp({ checkDb, logger = false, db }: AppDeps) {
   });
 
   if (db) registerChannelRoutes(app, db);
+  if (db && oauth) registerOAuthRoutes(app, db, oauth);
 
   return app;
 }

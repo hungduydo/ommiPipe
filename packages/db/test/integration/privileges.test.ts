@@ -27,6 +27,21 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channels.status UPDATE',
   'channels.timezone UPDATE',
   'channels.token_ref UPDATE',
+  // A reconnect or refresh replaces the envelope, and tokens.check records its result (#86). app never
+  // reads the envelope columns (see the test below); channel_id and platform never change.
+  'channel_tokens.ciphertext UPDATE',
+  'channel_tokens.dek_iv UPDATE',
+  'channel_tokens.dek_tag UPDATE',
+  'channel_tokens.dek_wrapped UPDATE',
+  'channel_tokens.expires_at UPDATE',
+  'channel_tokens.key_id UPDATE',
+  'channel_tokens.last_check_ok UPDATE',
+  'channel_tokens.last_check_reason UPDATE',
+  'channel_tokens.last_checked_at UPDATE',
+  'channel_tokens.refreshed_at UPDATE',
+  'channel_tokens.scopes UPDATE',
+  'channel_tokens.token_iv UPDATE',
+  'channel_tokens.token_tag UPDATE',
 ];
 
 /** The tables of nuoikenh#74: `app` reads and inserts in each. */

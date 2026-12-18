@@ -35,6 +35,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@nuoikenh/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
       '@nuoikenh/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -60,9 +63,15 @@ importers:
 
   apps/worker:
     dependencies:
+      '@nuoikenh/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
       '@nuoikenh/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@nuoikenh/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@nuoikenh/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -80,7 +89,11 @@ importers:
         specifier: 12.2.2
         version: 12.2.2(bare-buffer@3.7.4)
 
-  packages/adapters: {}
+  packages/adapters:
+    dependencies:
+      '@nuoikenh/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/db:
     dependencies:

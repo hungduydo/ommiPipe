@@ -1,10 +1,13 @@
 export {
+  connectChannel,
   createNiche,
   DuplicateNicheError,
   getChannel,
+  isKnownTimezone,
   listNichePeriods,
   UnknownNicheError,
   updateChannelSettings,
+  useOAuthState,
   type ChannelSettings,
   type Niche,
   type NichePeriod,
@@ -13,9 +16,11 @@ export { createDb, type Db } from './client.js';
 export { checkDatabase, type DbHealth, type Queryable } from './health.js';
 export { urlSha256 } from './library.js';
 export {
+  CONNECTOR_ROLE,
   DatabaseLoginError,
   PGBOSS_SCHEMA,
   RUNTIME_ROLE,
+  setLoginPassword,
   setRuntimePassword,
   verifyDatabaseLogin,
   waitForDatabaseLogin,
@@ -27,3 +32,20 @@ export { createPool, type PoolOptions } from './pool.js';
 export { purgeAuditLog } from './retention.js';
 export * as schema from './schema.js';
 export type { SqlClient } from './sql.js';
+export {
+  channelAccess,
+  decryptToken,
+  encryptToken,
+  fetchToken,
+  holdDispatchForToken,
+  listTokens,
+  markTokenFailed,
+  markTokenOk,
+  parseTokenKey,
+  storeToken,
+  TokenDecryptError,
+  TokenKeyError,
+  type StoredToken,
+  type TokenEnvelope,
+  type TokenKey,
+} from './tokens.js';

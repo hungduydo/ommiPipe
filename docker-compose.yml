@@ -25,6 +25,14 @@ x-app-env: &app-env
   ADAPTERS_MODE: dry-run
   SENTRY_DSN: ${SENTRY_DSN:-}
   SENTRY_ENVIRONMENT: local
+  # The token key (nuoikenh#86, design #61 §2): api encrypts, worker decrypts. A local-only test key;
+  # production takes it from SOPS. It never reaches Postgres.
+  TOKEN_KEK: ${TOKEN_KEK:-bG9jYWwtb25seS10b2tlbi1rZWstMzItYnl0ZXMhISE=}
+  # Meta apps (empty = that platform is not connected locally; the real apps are #68).
+  META_APP_ID: ${META_APP_ID:-}
+  META_APP_SECRET: ${META_APP_SECRET:-}
+  THREADS_APP_ID: ${THREADS_APP_ID:-}
+  THREADS_APP_SECRET: ${THREADS_APP_SECRET:-}
 
 services:
   postgres:
@@ -56,6 +64,8 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-nuoikenh}:${POSTGRES_PASSWORD:-nuoikenh-local}@postgres:5432/${POSTGRES_DB:-nuoikenh}
       # migrate sets the app_rw password from this on every run (nuoikenh#78).
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-nuoikenh-local-app}
+      # ... and the connector_rw password, the worker's token login (nuoikenh#86).
+      CONNECTOR_DB_PASSWORD: ${CONNECTOR_DB_PASSWORD:-nuoikenh-local-connector}
       PGAPPNAME: migrate
     depends_on:
       postgres:
@@ -67,6 +77,8 @@ services:
       <<: *app-env
       PORT: 3000
       PGAPPNAME: api
+      # The OAuth callback base registered in the Meta app; localhost only until #87.
+      OAUTH_REDIRECT_BASE: ${OAUTH_REDIRECT_BASE:-http://localhost:${API_HOST_PORT:-3300}}
     ports:
       - 127.0.0.1:${API_HOST_PORT:-3300}:3000
     healthcheck:
@@ -83,6 +95,8 @@ services:
       <<: *app-env
       HEALTH_PORT: 8080
       PGAPPNAME: worker
+      # tokens.check and tokens.refresh only: the one login that may call decrypt_token() (nuoikenh#86).
+      CONNECTOR_DATABASE_URL: postgres://connector_rw:${CONNECTOR_DB_PASSWORD:-nuoikenh-local-connector}@postgres:5432/${POSTGRES_DB:-nuoikenh}
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s
