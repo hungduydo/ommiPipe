@@ -4,7 +4,7 @@ import type { OAuthPlatform } from '@nuoikenh/domain';
 /**
  * The OAuth `state` (nuoikenh#86, design #61 §4): signed, short-lived and single-use. It carries what
  * the callback needs to create the channel (the niche and time zone the owner picked), so the api
- * keeps no session. The signature is HMAC-SHA256 with a key derived from `TOKEN_KEK`, so there is no
+ * keeps no session, and the actor who started it, so the callback's audit rows name them. The signature is HMAC-SHA256 with a key derived from `TOKEN_KEK`, so there is no
  * second secret to manage; the callback records the nonce in `oauth_state_uses`, so a state works once.
  */
 export interface OAuthState {
@@ -12,6 +12,8 @@ export interface OAuthState {
   nonce: string;
   nicheId: string;
   timezone: string;
+  /** The owner who started the flow (X-Actor on `start`, nuoikenh#87); the callback audits as them. */
+  actorId: string;
   /** Unix seconds. */
   expiresAt: number;
 }
@@ -23,7 +25,7 @@ export const stateKeyFrom = (kek: Buffer): Buffer => Buffer.from(hkdfSync('sha25
 
 const sign = (key: Buffer, payload: string) => createHmac('sha256', key).update(payload).digest();
 
-export function createState(key: Buffer, input: { platform: OAuthPlatform; nicheId: string; timezone: string }, now: Date): string {
+export function createState(key: Buffer, input: { platform: OAuthPlatform; nicheId: string; timezone: string; actorId: string }, now: Date): string {
   const state: OAuthState = { ...input, nonce: randomBytes(16).toString('base64url'), expiresAt: Math.floor(now.getTime() / 1000) + STATE_TTL_SECONDS };
   const payload = Buffer.from(JSON.stringify(state)).toString('base64url');
   return `${payload}.${sign(key, payload).toString('base64url')}`;

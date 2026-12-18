@@ -1,7 +1,8 @@
 import { OAuthProviderError, type OAuthProvider } from '@nuoikenh/adapters';
-import { connectChannel, isKnownTimezone, storeToken, UnknownNicheError, useOAuthState, type SqlClient, type TokenKey } from '@nuoikenh/db';
+import { connectChannel, isKnownTimezone, recordChannelConnected, storeToken, UnknownNicheError, useOAuthState, type SqlClient, type TokenKey } from '@nuoikenh/db';
 import { isOAuthPlatform, missingScopes, oauthStartQuerySchema, type OAuthPlatform } from '@nuoikenh/domain';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { actorOf } from '../auth.js';
 import { createState, verifyState } from '../oauth/state.js';
 
 /**
@@ -14,8 +15,8 @@ import { createState, verifyState } from '../oauth/state.js';
  * state, a refused login, a provider error or missing scopes. Token values, the code and the state
  * never reach a log line or a response.
  *
- * Until #87 (api authentication) these routes, like the rest of the api, are only reachable on
- * 127.0.0.1 (TL note on #86).
+ * `start` needs the service token and an actor like every other route (nuoikenh#87, ADR-021); the
+ * callback is on the allow-list, protected by the signed, single-use state alone.
  */
 export interface OAuthDeps {
   /** One per platform whose Meta app is configured; a platform without one answers 503. */
@@ -82,7 +83,7 @@ export function registerOAuthRoutes(app: FastifyInstance, db: SqlClient, deps: O
     if (niche.rows.length === 0) {
       return fail(reply, 422, { error: 'unknown_niche', message: `niche ${nicheId} does not exist`, issues: [{ path: 'niche_id', message: 'no such niche' }] });
     }
-    const state = createState(deps.stateKey, { platform: provider.platform, nicheId, timezone }, now());
+    const state = createState(deps.stateKey, { platform: provider.platform, nicheId, timezone, actorId: actorOf(request).id }, now());
     return reply.redirect(provider.authorizeUrl({ state, redirectUri: redirectUri(provider.platform) }), 302);
   });
 
@@ -138,6 +139,7 @@ export function registerOAuthRoutes(app: FastifyInstance, db: SqlClient, deps: O
           timezone: state.timezone,
         });
         await storeToken(db, { channelId: channel.id, platform, token: account.token, scopes: result.grantedScopes, expiresAt: account.expiresAt }, deps.kek);
+        await recordChannelConnected(db, { channelId: channel.id, platform, created }, { kind: 'owner', id: state.actorId });
         channels.push({ ...channel, created });
       } catch (error) {
         if (error instanceof UnknownNicheError) {

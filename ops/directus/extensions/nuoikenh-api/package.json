@@ -1,0 +1,13 @@
+{
+  "name": "directus-extension-nuoikenh-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The owner's way into the nuoikenh api: checks the Directus session, then calls the api with the service token and X-Actor (nuoikenh#87, ADR-021).",
+  "type": "module",
+  "directus:extension": {
+    "type": "endpoint",
+    "path": "index.js",
+    "source": "index.js",
+    "host": "^11.0.0"
+  }
+}

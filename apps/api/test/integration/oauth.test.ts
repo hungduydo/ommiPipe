@@ -6,6 +6,7 @@ import { createTestDatabase, type TestDatabase } from '@nuoikenh/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { stateKeyFrom } from '../../src/oauth/state.js';
+import { asOwner, TEST_SERVICE_TOKEN } from '../support.js';
 
 // nuoikenh#86: connecting Facebook Pages and Threads accounts (design #61 §1, §4, §6) against a fake
 // Meta, on the app_rw login as in Compose. connector_rw (the worker's login) reads the tokens back.
@@ -31,6 +32,7 @@ describe('Meta OAuth connect (nuoikenh#86)', () => {
     meta = await FakeMeta.start();
     app = buildApp({
       checkDb: async () => ({ status: 'up', latencyMs: 0 }),
+      serviceToken: TEST_SERVICE_TOKEN,
       db: rw,
       logger: { level: 'info', stream: { write: (line: string) => void logs.push(line) } },
       oauth: {
@@ -55,7 +57,7 @@ describe('Meta OAuth connect (nuoikenh#86)', () => {
 
   const niche = async () => (await rw.query<{ id: string }>(`insert into niches (name) values ($1) returning id`, [`niche ${randomUUID()}`])).rows[0]!.id;
   const start = async (platform: string, nicheId: string, timezone = TZ) =>
-    app.inject({ method: 'GET', url: `/oauth/${platform}/start?niche_id=${nicheId}&timezone=${encodeURIComponent(timezone)}` });
+    app.inject({ method: 'GET', headers: asOwner(), url: `/oauth/${platform}/start?niche_id=${nicheId}&timezone=${encodeURIComponent(timezone)}` });
   const stateFrom = async (platform: string, nicheId: string) => {
     const res = await start(platform, nicheId);
     expect(res.statusCode).toBe(302);
@@ -91,7 +93,7 @@ describe('Meta OAuth connect (nuoikenh#86)', () => {
       ['an unknown niche', `/oauth/facebook/start?niche_id=${randomUUID()}&timezone=${TZ}`, 422, 'unknown_niche'],
       ['a made-up time zone', `/oauth/facebook/start?niche_id=${randomUUID()}&timezone=Mars%2FBase`, 422, 'invalid_request'],
     ])('refuses %s', async (_, url, status, error) => {
-      const res = await app.inject({ method: 'GET', url });
+      const res = await app.inject({ method: 'GET', url, headers: asOwner() });
       expect(res.statusCode).toBe(status);
       expect(res.json()).toMatchObject({ error });
     });
@@ -99,11 +101,12 @@ describe('Meta OAuth connect (nuoikenh#86)', () => {
     it('answers 503 for a platform whose app is not configured', async () => {
       const fbOnly = buildApp({
         checkDb: async () => ({ status: 'up', latencyMs: 0 }),
+        serviceToken: TEST_SERVICE_TOKEN,
         db: rw,
         oauth: { kek, stateKey: stateKeyFrom(kek.key), redirectBase: REDIRECT_BASE, providers: { facebook: facebookProvider(meta.facebookConfig) } },
       });
       try {
-        const res = await fbOnly.inject({ method: 'GET', url: `/oauth/threads/start?niche_id=${await niche()}&timezone=${TZ}` });
+        const res = await fbOnly.inject({ method: 'GET', headers: asOwner(), url: `/oauth/threads/start?niche_id=${await niche()}&timezone=${TZ}` });
         expect(res.statusCode).toBe(503);
         expect(res.json()).toMatchObject({ error: 'platform_not_configured' });
       } finally {

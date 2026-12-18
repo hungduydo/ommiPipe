@@ -1,10 +1,13 @@
 import type { DbHealth, SqlClient } from '@nuoikenh/db';
 import Fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify';
+import { registerAuth } from './auth.js';
 import { registerChannelRoutes } from './routes/channels.js';
 import { registerOAuthRoutes, type OAuthDeps } from './routes/oauth.js';
 
 export interface AppDeps {
   checkDb: () => Promise<DbHealth>;
+  /** `API_SERVICE_TOKEN` (nuoikenh#87, ADR-021). Required: the api has no unauthenticated mode. */
+  serviceToken: string;
   logger?: FastifyServerOptions['logger'];
   /** The app_rw pool. Without it only /healthz is served (the unit tests of the health check). */
   db?: SqlClient;
@@ -36,10 +39,24 @@ export interface HealthBody {
   db: 'up' | 'down';
 }
 
-export function buildApp({ checkDb, logger = false, db, oauth }: AppDeps) {
+/** A registered route, as the route-enumeration test reads them (nuoikenh#87, AC1). */
+export interface RegisteredRoute {
+  method: string;
+  url: string;
+}
+
+export function buildApp({ checkDb, serviceToken, logger = false, db, oauth }: AppDeps) {
   const app = Fastify({
     logger: logger && { ...(logger === true ? {} : logger), serializers: { ...(logger === true ? {} : logger.serializers), req: requestSerializer } },
   });
+  const routes: RegisteredRoute[] = [];
+  app.addHook('onRoute', (route) => {
+    for (const method of [route.method].flat()) routes.push({ method, url: route.url });
+  });
+  app.decorate('registeredRoutes', routes);
+
+  // Before any route: default deny for every route outside the allow-list (auth.ts).
+  registerAuth(app, serviceToken);
 
   // 200 when the database answers, 503 otherwise. The failure reason is logged, not returned,
   // because /healthz is reachable from outside once the VPS exists (deployment.md §2).
@@ -59,4 +76,11 @@ export function buildApp({ checkDb, logger = false, db, oauth }: AppDeps) {
   if (db && oauth) registerOAuthRoutes(app, db, oauth);
 
   return app;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** Every route with its method, including the HEAD routes Fastify adds for GET. */
+    registeredRoutes: RegisteredRoute[];
+  }
 }
