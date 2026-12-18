@@ -87,11 +87,12 @@ describe('schedule slots and re-planning (nuoikenh#85)', () => {
     expect(await queued(id)).toBeDefined();
   });
 
-  it('a pause or a close removes the empty future slots; a change of anything else, or the same value again, does nothing', async () => {
+  it('a pause, a close or a new timezone removes the empty future slots; a change of anything else, or the same value again, does nothing', async () => {
     const id = await channel();
     for (const hours of [1, 2]) await slot(id, hours * 3_600_000);
-    await rw.query(`update channels set display_name = 'Renamed', timezone = 'Europe/London' where id = $1`, [id]);
-    await rw.query(`update channels set posting_plan = $2, status = 'active' where id = $1`, [id, JSON.stringify(PLAN)]);
+    await rw.query(`update channels set display_name = 'Renamed' where id = $1`, [id]);
+    // The same plan, status and zone again: the trigger's WHEN skips it.
+    await rw.query(`update channels set posting_plan = $2, status = 'active', timezone = timezone where id = $1`, [id, JSON.stringify(PLAN)]);
     expect(await slotsOf(id)).toHaveLength(2);
     expect(await queued(id)).toBeUndefined();
 
@@ -101,6 +102,11 @@ describe('schedule slots and re-planning (nuoikenh#85)', () => {
     await rw.query(`update channels set status = 'active' where id = $1`, [id]);
     // Queued again, later: a sweep that read the first request does not clear the second.
     expect((await queued(id))! > first!).toBe(true);
+
+    const moved = await channel();
+    await slot(moved, 3_600_000);
+    await rw.query(`update channels set timezone = 'Asia/Tokyo' where id = $1 and timezone <> 'Asia/Tokyo'`, [moved]);
+    expect(await slotsOf(moved)).toEqual([]); // a new zone moves every local time (TL on #85)
 
     const closed = await channel();
     await slot(closed, 3_600_000);

@@ -86,7 +86,8 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION channels_prune_slots() FROM PUBLIC;
 --> statement-breakpoint
-CREATE TRIGGER channels_prune_slots AFTER UPDATE OF posting_plan, status ON channels
+CREATE TRIGGER channels_prune_slots AFTER UPDATE OF posting_plan, status, timezone ON channels
   FOR EACH ROW
-  WHEN (OLD.posting_plan IS DISTINCT FROM NEW.posting_plan OR OLD.status IS DISTINCT FROM NEW.status)
+  WHEN (OLD.posting_plan IS DISTINCT FROM NEW.posting_plan OR OLD.status IS DISTINCT FROM NEW.status
+        OR OLD.timezone IS DISTINCT FROM NEW.timezone)
   EXECUTE FUNCTION channels_prune_slots();

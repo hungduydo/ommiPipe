@@ -25,7 +25,7 @@ import type { CronJob, JobContext } from './types.js';
  * logged, the other channels go on, and the run then throws so pg-boss retries it; channels already
  * planned are not listed again.
  *
- * Re-planning (TL and PO on #85, design #61 §5): a change of a channel's plan or status removes its
+ * Re-planning (TL and PO on #85, design #61 §5): a change of a channel's plan, status or timezone removes its
  * empty future slots at once (the `channels_prune_slots` trigger) and queues it in `schedule_replans`.
  * Each sweep then refills every queued active channel from now to the end of its 7-day window from
  * the current plan, and drops the request of a channel that is not active. A YouTube channel gets
