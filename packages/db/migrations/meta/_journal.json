@@ -15,6 +15,13 @@
       "when": 1796726498688,
       "tag": "0001_runtime_role",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796733164579,
+      "tag": "0002_core_library",
+      "breakpoints": true
     }
   ]
 }

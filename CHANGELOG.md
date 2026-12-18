@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0002_core_library` with the shared library tables `sources` (unique on `url_sha256`,
+  checked against the URL; set it with `urlSha256()`) and `assets` (unique on `sha256`, known `kind` values), and
+  the enums later slices use (`rights_class`, `rights_verdict`, `no_expiry_reason`, `platform` with Facebook, Threads
+  and YouTube, `attempt_outcome`, `pub_event_kind`). `app` may select and insert only; a test fails if any table
+  grants `app` update, delete or truncate outside a reviewed list. (nuoikenh#73)
 - Backups keep owners and grants, and `restore.sh` brings back the `app` and `app_rw` roles (`ops/backup/roles.sql`)
   before `pg_restore`, so a restored database runs with the same limited rights. A read-only pre-check stops the
   restore (exit 3, target untouched) when the target's owner login has another name than the backup's, is not a

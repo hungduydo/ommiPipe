@@ -23,6 +23,9 @@ const SCHEMA_SNAPSHOT = `
   union all
   select 'role app_rw ' || rolcanlogin || ' ' || pg_has_role('app_rw', 'app', 'member') from pg_roles where rolname = 'app_rw'
   union all
+  select 'type ' || t.typname || ' ' || string_agg(e.enumlabel, ',' order by e.enumsortorder)
+    from pg_type t join pg_enum e on e.enumtypid = t.oid where t.typnamespace = 'public'::regnamespace group by t.typname
+  union all
   select 'row policy_config ' || key || ' v' || version || ' ' || value::text from policy_config
   union all
   select 'rows audit_log ' || count(*) from audit_log
@@ -35,18 +38,20 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the five tables, the view and the three functions on an empty database', async () => {
+  it('create the seven tables, the view and the three functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
     );
     expect(tables.rows).toEqual([
+      { table_name: 'assets', table_type: 'BASE TABLE' },
       { table_name: 'audit_log', table_type: 'BASE TABLE' },
       { table_name: 'cost_ledger', table_type: 'BASE TABLE' },
       { table_name: 'legal_holds', table_type: 'BASE TABLE' },
       { table_name: 'policy_config', table_type: 'BASE TABLE' },
       { table_name: 'policy_config_current', table_type: 'VIEW' },
       { table_name: 'policy_keys', table_type: 'BASE TABLE' },
+      { table_name: 'sources', table_type: 'BASE TABLE' },
     ]);
     const functions = await db.pool.query<{ name: string; secdef: boolean }>(
       `select proname as name, prosecdef as secdef from pg_proc where pronamespace = 'public'::regnamespace order by 1`,
@@ -81,6 +86,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 2 });
+    expect(applied.rows[0]).toEqual({ n: 3 });
   });
 });
