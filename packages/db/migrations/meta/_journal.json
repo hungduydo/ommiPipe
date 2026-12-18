@@ -71,6 +71,13 @@
       "when": 1797746483300,
       "tag": "0009_directus_login",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797747086569,
+      "tag": "0010_schedule",
+      "breakpoints": true
     }
   ]
 }

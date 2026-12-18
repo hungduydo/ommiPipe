@@ -20,6 +20,7 @@ import {
   pgEnum,
   pgTable,
   pgView,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -841,4 +842,52 @@ export const oauthStateUses = pgTable(
     usedAt: timestamp('used_at', { withTimezone: true }).notNull().defaultNow(),
   },
   () => [check('oauth_state_uses_nonce_format', sql`nonce ~ '^[A-Za-z0-9_-]{22,64}$'`)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// The schedule (nuoikenh#85, design #61 §5). `schedule.plan` creates the slots of the next 7 local
+// days from the posting plan. A slot exists before any content: `draft.adapt` (#62) fills it with the
+// `channel_drafts` row of the same (channel_id, kind, slot_at), and a coverage gap leaves it empty.
+// ---------------------------------------------------------------------------------------------
+
+/** One slot of a channel's schedule. The unique key makes a rerun or a second worker a no-op. */
+export const scheduleSlots = pgTable(
+  'schedule_slots',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id),
+    kind: draftKind('kind').notNull(),
+    slotAt: timestamp('slot_at', { withTimezone: true }).notNull(),
+    /** The channel-local day the slot belongs to (#64 counts channel-days in the channel's zone). */
+    localDay: date('local_day').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('schedule_slots_channel_kind_slot_unique').on(t.channelId, t.kind, t.slotAt),
+    unique('schedule_slots_channel_id_unique').on(t.channelId, t.id),
+    index('schedule_slots_slot_at_idx').on(t.slotAt),
+  ],
+);
+
+/** One `schedule.plan` run per channel and local day: the proof it ran once, and why it failed if it did. */
+export const scheduleRuns = pgTable(
+  'schedule_runs',
+  {
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id),
+    localDay: date('local_day').notNull(),
+    outcome: text('outcome').$type<'planned' | 'failed'>().notNull(),
+    /** Why the channel was not planned (`invalid_timezone`, `invalid_posting_plan`); null when planned. */
+    reason: text('reason'),
+    ranAt: timestamp('ran_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'schedule_runs_pkey', columns: [t.channelId, t.localDay] }),
+    check('schedule_runs_outcome_known', sql`outcome IN ('planned', 'failed')`),
+    check('schedule_runs_reason_when_failed', sql`(outcome = 'failed') = (reason IS NOT NULL)`),
+    notBlank('schedule_runs_reason_not_blank', 'reason', true),
+  ],
 );

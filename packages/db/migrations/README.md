@@ -55,3 +55,6 @@ envelope but reads only its non-secret columns.
 `app` with `CREATE` on `public` for its own `directus_*` tables. `migrate` sets its password from
 `DIRECTUS_DB_PASSWORD`, moves `directus_*` tables made earlier by the owner over to it, and fails if it owns
 anything else in `public` (`src/directus.ts`).
+`0010_schedule` (nuoikenh#85) holds `schedule_slots` and `schedule_runs` (design #61 §5): the slots
+`schedule.plan` creates for the next 7 local days, and one run row per channel and local day. `app` selects and
+inserts only.

@@ -72,3 +72,4 @@ export {
   type TokenEnvelope,
   type TokenKey,
 } from './tokens.js';
+export { listChannelsToPlan, planChannelDay, recordPlanFailure, type ChannelToPlan, type LocalSlot, type PlanFailureReason } from './schedule.js';

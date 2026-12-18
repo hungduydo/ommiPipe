@@ -75,6 +75,8 @@ describe('migrations', () => {
       { table_name: 'publish_attempts', table_type: 'BASE TABLE' },
       { table_name: 'review_decisions', table_type: 'BASE TABLE' },
       { table_name: 'rights_decisions', table_type: 'BASE TABLE' },
+      { table_name: 'schedule_runs', table_type: 'BASE TABLE' },
+      { table_name: 'schedule_slots', table_type: 'BASE TABLE' },
       { table_name: 'sources', table_type: 'BASE TABLE' },
     ]);
     const functions = await db.pool.query<{ name: string; secdef: boolean }>(
@@ -124,6 +126,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 10 });
+    expect(applied.rows[0]).toEqual({ n: 11 });
   });
 });
