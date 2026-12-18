@@ -13,7 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `draft:revision:body sha256`, and only one attempt per key may be pending, uncertain or succeeded, so a retry
   starts only after a definite failure. A trigger allows only pending → succeeded, failed or uncertain and
   uncertain → succeeded or failed, keeps final attempts final and sets `escalated_at` once. A publication is unique
-  per channel and post id; confirming the same post again is a no-op. `deleted_at` is set once and only with a
+  per channel and post id, and only for a succeeded attempt of the same draft with the same post id (composite
+  foreign key; only a succeeded attempt carries a post id); confirming the same post again is a no-op. `deleted_at` is set once and only with a
   `deletion_confirmed` event; a 403 or a timeout is an observation. `app` inserts an attempt only as pending and
   can't delete publications or events or change events. `src/publish.ts` has `startAttempt`, `confirmAttempt`,
   `failAttempt`, `markAttemptUncertain`, `escalateAttempt` (audit row), `resolveAttempt` (a human, with evidence),

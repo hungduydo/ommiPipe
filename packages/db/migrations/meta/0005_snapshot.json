@@ -1,5 +1,5 @@
 {
-  "id": "15b2967b-ba94-468b-8fa8-777bb9a37ccb",
+  "id": "778c1b5e-7dba-4b91-b845-847927b31d42",
   "prevId": "44eec714-8db7-4ad1-8046-b26337afe267",
   "version": "7",
   "dialect": "postgresql",
@@ -1846,6 +1846,23 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "publications_attempt_succeeded_fk": {
+          "name": "publications_attempt_succeeded_fk",
+          "tableFrom": "publications",
+          "tableTo": "publish_attempts",
+          "columnsFrom": [
+            "attempt_id",
+            "draft_id",
+            "external_id"
+          ],
+          "columnsTo": [
+            "id",
+            "draft_id",
+            "external_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2066,6 +2083,15 @@
             "revision",
             "attempt_no"
           ]
+        },
+        "publish_attempts_id_draft_external_unique": {
+          "name": "publish_attempts_id_draft_external_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "draft_id",
+            "external_id"
+          ]
         }
       },
       "policies": {},
@@ -2081,6 +2107,10 @@
         "publish_attempts_succeeded_has_external_id": {
           "name": "publish_attempts_succeeded_has_external_id",
           "value": "outcome <> 'succeeded' OR external_id IS NOT NULL"
+        },
+        "publish_attempts_external_id_only_when_succeeded": {
+          "name": "publish_attempts_external_id_only_when_succeeded",
+          "value": "external_id IS NULL OR outcome = 'succeeded'"
         },
         "publish_attempts_external_id_not_blank": {
           "name": "publish_attempts_external_id_not_blank",

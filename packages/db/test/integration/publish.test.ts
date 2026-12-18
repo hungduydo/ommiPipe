@@ -226,6 +226,44 @@ describe('publish attempts, publications and events (nuoikenh#82)', () => {
       expect(await count('publication_events where publication_id = $1', [publicationId])).toBe(1);
     });
 
+    it('records a publication only for a succeeded attempt of the same draft with the same post id (TL review)', async () => {
+      const publication = (a: { id: string; channelId: string; draftId: string }, over: Record<string, unknown> = {}) =>
+        insert('publications', { channel_id: a.channelId, draft_id: a.draftId, attempt_id: a.id, external_id: 'fb_x', published_at: new Date(), ...over }, rw);
+      const SUCCEEDED_FK = { code: FOREIGN_KEY, constraint: 'publications_attempt_succeeded_fk' };
+
+      const pending = (await start()).attempt;
+      await expect(publication(pending)).rejects.toMatchObject(SUCCEEDED_FK);
+      const uncertain = (await start()).attempt;
+      await markAttemptUncertain(rw, { attemptId: uncertain.id, error: { status: 504 } });
+      await expect(publication(uncertain)).rejects.toMatchObject(SUCCEEDED_FK);
+      const failed = (await start()).attempt;
+      await failAttempt(rw, { attemptId: failed.id, error: { status: 400 } });
+      await expect(publication(failed)).rejects.toMatchObject(SUCCEEDED_FK);
+
+      // A succeeded attempt with no publication yet (as if the insert had not happened).
+      const ok = (await start()).attempt;
+      await rw.query(`update publish_attempts set outcome = 'succeeded', external_id = 'fb_real', finished_at = now() where id = $1`, [ok.id]);
+      await expect(publication(ok, { external_id: 'fb_other' })).rejects.toMatchObject(SUCCEEDED_FK);
+      const ccv = (await db.pool.query<{ ccv: string }>(`select core_content_version_id as ccv from channel_drafts where id = $1`, [ok.draftId])).rows[0]!.ccv;
+      const otherDraft = await insert('channel_drafts', { channel_id: ok.channelId, core_content_version_id: ccv, kind: 'post', slot_at: new Date((slot += 3_600_000)), status: 'approved' });
+      await expect(publication(ok, { draft_id: otherDraft.id, external_id: 'fb_real' })).rejects.toMatchObject(SUCCEEDED_FK);
+      await expect(publication(ok, { external_id: 'fb_real' })).resolves.toMatchObject({ attempt_id: ok.id });
+    });
+
+    it('cannot put a post id on an attempt that has not succeeded: 23514', async () => {
+      const { attempt } = await start();
+      await markAttemptUncertain(rw, { attemptId: attempt.id, error: { status: 504 } });
+      await expect(rw.query(`update publish_attempts set external_id = 'fb_guess' where id = $1`, [attempt.id])).rejects.toMatchObject({
+        code: CHECK,
+        constraint: 'publish_attempts_external_id_only_when_succeeded',
+      });
+      const failed = (await start()).attempt;
+      await expect(rw.query(`update publish_attempts set outcome = 'failed', external_id = 'fb_guess', finished_at = now() where id = $1`, [failed.id])).rejects.toMatchObject({
+        code: CHECK,
+        constraint: 'publish_attempts_external_id_only_when_succeeded',
+      });
+    });
+
     it('runs the whole path itself: start, uncertain, confirm, delete', async () => {
       const d = await draftReady();
       const attempt = await startAttempt(rw, { draftId: d.draftId, revision: 1, eligibilitySnapshot: snapshot });

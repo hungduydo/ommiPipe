@@ -653,6 +653,9 @@ export const publishAttempts = pgTable(
   (t) => [
     unique('publish_attempts_channel_id_unique').on(t.channelId, t.id),
     unique('publish_attempts_draft_revision_attempt_unique').on(t.draftId, t.revision, t.attemptNo),
+    // Target of publications' (attempt_id, draft_id, external_id) key: a publication names a succeeded
+    // attempt of the same draft with the same post id (TL review of nuoikenh#82).
+    unique('publish_attempts_id_draft_external_unique').on(t.id, t.draftId, t.externalId),
     uniqueIndex('publish_attempts_idempotency_key_live')
       .on(t.idempotencyKey)
       .where(sql`outcome <> 'failed'`),
@@ -668,6 +671,7 @@ export const publishAttempts = pgTable(
     check('publish_attempts_attempt_no_positive', sql`attempt_no >= 1`),
     isSha256('publish_attempts_body_sha256_length', 'body_sha256'),
     check('publish_attempts_succeeded_has_external_id', sql`outcome <> 'succeeded' OR external_id IS NOT NULL`),
+    check('publish_attempts_external_id_only_when_succeeded', sql`external_id IS NULL OR outcome = 'succeeded'`),
     notBlank('publish_attempts_external_id_not_blank', 'external_id', true),
     check('publish_attempts_finished_when_final', sql`(outcome IN ('succeeded', 'failed')) = (finished_at IS NOT NULL)`),
     check('publish_attempts_escalated_not_pending', sql`escalated_at IS NULL OR outcome <> 'pending'`),
@@ -695,6 +699,12 @@ export const publications = pgTable(
     index('publications_channel_published_idx').on(t.channelId, t.publishedAt.desc()),
     foreignKey({ name: 'publications_draft_same_channel_fk', columns: [t.channelId, t.draftId], foreignColumns: [channelDrafts.channelId, channelDrafts.id] }),
     foreignKey({ name: 'publications_attempt_same_channel_fk', columns: [t.channelId, t.attemptId], foreignColumns: [publishAttempts.channelId, publishAttempts.id] }),
+    // Only a succeeded attempt carries an external_id, so this ties a publication to one (nuoikenh#82).
+    foreignKey({
+      name: 'publications_attempt_succeeded_fk',
+      columns: [t.attemptId, t.draftId, t.externalId],
+      foreignColumns: [publishAttempts.id, publishAttempts.draftId, publishAttempts.externalId],
+    }),
     notBlank('publications_external_id_not_blank', 'external_id'),
   ],
 );

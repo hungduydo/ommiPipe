@@ -43,9 +43,11 @@ CREATE TABLE "publish_attempts" (
 	"eligibility_snapshot" jsonb NOT NULL,
 	CONSTRAINT "publish_attempts_channel_id_unique" UNIQUE("channel_id","id"),
 	CONSTRAINT "publish_attempts_draft_revision_attempt_unique" UNIQUE("draft_id","revision","attempt_no"),
+	CONSTRAINT "publish_attempts_id_draft_external_unique" UNIQUE("id","draft_id","external_id"),
 	CONSTRAINT "publish_attempts_attempt_no_positive" CHECK (attempt_no >= 1),
 	CONSTRAINT "publish_attempts_body_sha256_length" CHECK (octet_length(body_sha256) = 32),
 	CONSTRAINT "publish_attempts_succeeded_has_external_id" CHECK (outcome <> 'succeeded' OR external_id IS NOT NULL),
+	CONSTRAINT "publish_attempts_external_id_only_when_succeeded" CHECK (external_id IS NULL OR outcome = 'succeeded'),
 	CONSTRAINT "publish_attempts_external_id_not_blank" CHECK (external_id IS NULL OR external_id ~ '\S'),
 	CONSTRAINT "publish_attempts_finished_when_final" CHECK ((outcome IN ('succeeded', 'failed')) = (finished_at IS NOT NULL)),
 	CONSTRAINT "publish_attempts_escalated_not_pending" CHECK (escalated_at IS NULL OR outcome <> 'pending'),
@@ -57,6 +59,7 @@ ALTER TABLE "draft_revisions" ADD CONSTRAINT "draft_revisions_draft_revision_bod
 ALTER TABLE "publication_events" ADD CONSTRAINT "publication_events_publication_same_channel_fk" FOREIGN KEY ("channel_id","publication_id") REFERENCES "public"."publications"("channel_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "publications" ADD CONSTRAINT "publications_draft_same_channel_fk" FOREIGN KEY ("channel_id","draft_id") REFERENCES "public"."channel_drafts"("channel_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "publications" ADD CONSTRAINT "publications_attempt_same_channel_fk" FOREIGN KEY ("channel_id","attempt_id") REFERENCES "public"."publish_attempts"("channel_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "publications" ADD CONSTRAINT "publications_attempt_succeeded_fk" FOREIGN KEY ("attempt_id","draft_id","external_id") REFERENCES "public"."publish_attempts"("id","draft_id","external_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "publish_attempts" ADD CONSTRAINT "publish_attempts_draft_same_channel_fk" FOREIGN KEY ("channel_id","draft_id") REFERENCES "public"."channel_drafts"("channel_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "publish_attempts" ADD CONSTRAINT "publish_attempts_revision_body_fk" FOREIGN KEY ("draft_id","revision","body_sha256") REFERENCES "public"."draft_revisions"("draft_id","revision","body_sha256") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "publication_events_one_deletion" ON "publication_events" USING btree ("publication_id") WHERE kind = 'deletion_confirmed';--> statement-breakpoint
