@@ -36,6 +36,7 @@ if (env.TOKEN_KEK) {
 
 const app = buildApp({
   logger: { level: env.LOG_LEVEL },
+  serviceToken: env.API_SERVICE_TOKEN,
   checkDb: () => checkDatabase(pool),
   // Read lazily: the pool is created below, and no request is served before the login is verified.
   db: { query: (text, values) => pool.query(text, values) },

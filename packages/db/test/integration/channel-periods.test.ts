@@ -4,6 +4,9 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createNiche, DuplicateNicheError, getChannel, listNichePeriods, UnknownNicheError, updateChannelSettings } from '../../src/index.js';
 import { createTestDatabase, type TestDatabase } from '../../src/testing.js';
 
+/** The owner's Directus user id, as the api passes it from X-Actor (nuoikenh#87). */
+const OWNER = { kind: 'owner', id: '7d0c3b52-4b1e-4c43-9a8e-2f6a1d9e0b11' } as const;
+
 // nuoikenh#84: channel niche and status periods (design #61 §2), niche and channel settings (§4).
 const DENIED = '42501';
 const CHECK = '23514';
@@ -23,7 +26,7 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
     await db.drop();
   });
 
-  const niche = (name = `niche ${randomUUID()}`) => createNiche(rw, { name });
+  const niche = (name = `niche ${randomUUID()}`) => createNiche(rw, { name }, OWNER);
   const channel = async (over: Record<string, unknown> = {}) => {
     const row = {
       niche_id: (await niche()).id,
@@ -59,7 +62,7 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
     it('a niche change closes the open period and opens the next, in the same statement', async () => {
       const c = await channel();
       const next = await niche();
-      await updateChannelSettings(rw, c.id, { niche_id: next.id });
+      await updateChannelSettings(rw, c.id, { niche_id: next.id }, OWNER);
       const d = await today('Asia/Ho_Chi_Minh');
       expect(await listNichePeriods(rw, c.id)).toEqual([
         { nicheId: c.niche_id, fromDate: d, toDate: d },
@@ -69,8 +72,8 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
 
     it('a change that keeps the niche, or touches other settings, writes no period', async () => {
       const c = await channel();
-      await updateChannelSettings(rw, c.id, { niche_id: c.niche_id, posting_plan: { posts_per_day: 2, shorts_per_week: 1 } });
-      await updateChannelSettings(rw, c.id, { timezone: 'Europe/London' });
+      await updateChannelSettings(rw, c.id, { niche_id: c.niche_id, posting_plan: { posts_per_day: 2, shorts_per_week: 1 } }, OWNER);
+      await updateChannelSettings(rw, c.id, { timezone: 'Europe/London' }, OWNER);
       expect(await listNichePeriods(rw, c.id)).toHaveLength(1);
     });
 
@@ -89,7 +92,7 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
       const a = await channel();
       const b = await channel({ niche_id: a.niche_id });
       const before = { settings: await getChannel(rw, b.id), periods: await listNichePeriods(rw, b.id) };
-      await updateChannelSettings(rw, a.id, { niche_id: (await niche()).id, posting_plan: { posts_per_day: 3, shorts_per_week: 0 } });
+      await updateChannelSettings(rw, a.id, { niche_id: (await niche()).id, posting_plan: { posts_per_day: 3, shorts_per_week: 0 } }, OWNER);
       expect({ settings: await getChannel(rw, b.id), periods: await listNichePeriods(rw, b.id) }).toEqual(before);
       expect((await listNichePeriods(rw, a.id)).map((p) => p.toDate === null)).toEqual([false, true]);
     });
@@ -97,7 +100,7 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
     it('BA AC 5: the last channel leaving a niche leaves the niche and its past days', async () => {
       const c = await channel();
       const old = c.niche_id;
-      await updateChannelSettings(rw, c.id, { niche_id: (await niche()).id });
+      await updateChannelSettings(rw, c.id, { niche_id: (await niche()).id }, OWNER);
       expect((await rw.query(`select 1 from niches where id = $1`, [old])).rowCount).toBe(1);
       expect((await rw.query(`select 1 from channels where niche_id = $1`, [old])).rowCount).toBe(0);
       expect(await rw.query(`select to_date is not null as closed from channel_niche_periods where niche_id = $1`, [old])).toMatchObject({ rows: [{ closed: true }] });
@@ -107,7 +110,7 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
   describe('append-only', () => {
     it('app_rw cannot delete, truncate or rewrite a period: 42501', async () => {
       const c = await channel();
-      await updateChannelSettings(rw, c.id, { niche_id: (await niche()).id });
+      await updateChannelSettings(rw, c.id, { niche_id: (await niche()).id }, OWNER);
       for (const sql of [
         `delete from channel_niche_periods where channel_id = $1`,
         `delete from channel_status_periods where channel_id = $1`,
@@ -233,13 +236,42 @@ describe('channel niche and status periods (nuoikenh#84)', () => {
     it('an unknown niche throws and writes nothing', async () => {
       const c = await channel();
       const before = await getChannel(rw, c.id);
-      await expect(updateChannelSettings(rw, c.id, { niche_id: randomUUID(), posting_plan: { posts_per_day: 0, shorts_per_week: 0 } })).rejects.toBeInstanceOf(UnknownNicheError);
+      await expect(updateChannelSettings(rw, c.id, { niche_id: randomUUID(), posting_plan: { posts_per_day: 0, shorts_per_week: 0 } }, OWNER)).rejects.toBeInstanceOf(UnknownNicheError);
       expect(await getChannel(rw, c.id)).toEqual(before);
       expect(await listNichePeriods(rw, c.id)).toHaveLength(1);
     });
 
     it('an unknown channel returns undefined', async () => {
-      await expect(updateChannelSettings(rw, randomUUID(), { language: 'en' })).resolves.toBeUndefined();
+      await expect(updateChannelSettings(rw, randomUUID(), { language: 'en' }, OWNER)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('audit rows name the actor (nuoikenh#87)', () => {
+    const auditFor = async (subjectId: string) =>
+      (await db.pool.query(`select actor_kind, actor, action, subject_type, channel_id, details from audit_log where subject_id = $1 order by occurred_at`, [subjectId])).rows;
+
+    it('creating a niche and changing a channel each write one row with the actor, in the same statement', async () => {
+      const n = await niche();
+      expect(await auditFor(n.id)).toEqual([{ actor_kind: 'owner', actor: OWNER.id, action: 'niche.create', subject_type: 'niche', channel_id: null, details: { name: n.name } }]);
+      const c = await channel();
+      const patch = { timezone: 'Europe/London', posting_plan: { posts_per_day: 2, shorts_per_week: 1 } };
+      await updateChannelSettings(rw, c.id, patch, OWNER);
+      expect(await auditFor(c.id)).toEqual([{ actor_kind: 'owner', actor: OWNER.id, action: 'channel.settings', subject_type: 'channel', channel_id: c.id, details: patch }]);
+    });
+
+    it('a refused write leaves no audit row', async () => {
+      const name = `niche ${randomUUID()}`;
+      const first = await niche(name);
+      await expect(niche(name.toUpperCase())).rejects.toBeInstanceOf(DuplicateNicheError);
+      const c = await channel();
+      await expect(updateChannelSettings(rw, c.id, { niche_id: randomUUID() }, OWNER)).rejects.toBeInstanceOf(UnknownNicheError);
+      const unknown = randomUUID();
+      await updateChannelSettings(rw, unknown, { language: 'en' }, OWNER);
+      expect(await auditFor(first.id)).toHaveLength(1);
+      expect(await auditFor(c.id)).toEqual([]);
+      expect(await auditFor(unknown)).toEqual([]);
+      const dup = await db.pool.query(`select 1 from audit_log where details->>'name' = $1`, [name.toUpperCase()]);
+      expect(dup.rowCount).toBe(0);
     });
   });
 });
