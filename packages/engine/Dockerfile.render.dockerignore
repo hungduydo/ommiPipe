@@ -1,0 +1,9 @@
+# Build context of Dockerfile.render (BuildKit reads <Dockerfile>.dockerignore).
+node_modules
+out
+tests/golden
+.DS_Store
+# generated or local-only (see .gitignore)
+public/vo
+assets/rig
+public/rig

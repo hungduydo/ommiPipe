@@ -5,7 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- `Dockerfile.render`: the pinned render image (node 22.22.1 by digest, Debian packages from a dated snapshot, `npm ci`, Chrome Headless Shell 158.0.8127.2 from `remotion browser ensure`, linux/amd64). `npm run test:golden:docker` runs `tools/golden.py` in it with no network: it compares with `tests/golden/`, then renders every case again and fails on any changed pixel. `npm run golden:update:docker` re-creates the references; `golden.py --update` refuses to run outside the image. Two full-scale cases (`tho-da-0031-x1`, front; `side-actions-0060-x1`, side). The CI job `golden` in `.github/workflows/engine.yml` runs it on every PR that touches `packages/engine/`, and fails one that changes `tests/golden/` without a "Golden frames updated because …" line. The renderer service (nuoikenh#49) builds on the `render-base` stage. (nuoikenh#52)
+
 ### Changed
+
+- Golden frames updated because they are now rendered in the pinned Linux image instead of on macOS arm64, and with the vendored font. All nine references come from `npm run golden:update:docker`. (nuoikenh#52)
+- Be Vietnam Pro (600, 800) is served from `public/fonts/be-vietnam-pro/` (google/fonts at `beb9d30`, SIL OFL 1.1 with `OFL.txt`) instead of `@remotion/google-fonts`, so a render needs no network. Same typeface; glyph spacing moves by a pixel or two against the Google subsets. `@remotion/google-fonts` is removed. (nuoikenh#52)
 
 - `CanvasScene` has no default sounds: `audio.ambience` and `audio.impact` are optional, and an unset or empty value renders silence. The library sets no longer name an ambience. Scene clips render with `--enforce-audio-track`, so the stitch still gets a (silent) track. Cleared sound effects come with nuoikenh#35. (nuoikenh#75)
 - `tools/check_story.py` fails a story whose resolved audio (set, then shot) names a file that is missing from `public/` or outside it; the message names the story and the field. Unit tests in `tools/test_check_story.py` run in `npm test`. (nuoikenh#75)
