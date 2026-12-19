@@ -122,6 +122,15 @@ describe('retention.audit (retention_audit_purge on a fake clock)', () => {
   const setMonths = (months: number, reason: string) =>
     db.pool.query(`select set_policy('retention.audit_months', $1, 'owner', 'owner', $2)`, [JSON.stringify(months), reason]);
   const count = async () => (await db.pool.query<{ n: number }>('select count(*)::int as n from audit_log')).rows[0]!.n;
+  // set_policy refuses a value under 24 months since nuoikenh#80. The purge keeps its own floor for a
+  // value stored another way (before #80, or by the owner role by hand), so the test plants one directly.
+  const plantMonths = (months: number, reason: string) =>
+    db.pool.query(
+      `insert into policy_config (key, version, value, changed_by_kind, changed_by, reason)
+       select 'retention.audit_months', max(version) + 1, $1::jsonb, 'owner', 'owner', $2
+         from policy_config where key = 'retention.audit_months'`,
+      [JSON.stringify(months), reason],
+    );
 
   it('follows a longer retention.audit_months policy', async () => {
     await row('30-months', new Date(NOW.getTime() - 30 * 31 * day));
@@ -155,12 +164,13 @@ describe('retention.audit (retention_audit_purge on a fake clock)', () => {
   it('refuses a retention period under 24 months and deletes nothing', async () => {
     await row('2-months', new Date(NOW.getTime() - 62 * day));
     await row('old', new Date(CUTOFF.getTime() - day));
-    await setMonths(1, 'test the floor');
+    await expect(setMonths(1, 'test the floor')).rejects.toMatchObject({ code: BAD_PARAMETER });
+    await plantMonths(1, 'test the floor');
     const before = await count();
     try {
       await expect(purgeAuditLog(db.pool, NOW)).rejects.toMatchObject({ code: BAD_PARAMETER });
       expect(await count()).toBe(before);
-      await setMonths(23, 'one under the floor');
+      await plantMonths(23, 'one under the floor');
       await expect(purgeAuditLog(db.pool, NOW)).rejects.toMatchObject({ code: BAD_PARAMETER });
     } finally {
       await setMonths(24, 'back to 24');

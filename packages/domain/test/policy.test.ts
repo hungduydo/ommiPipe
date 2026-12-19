@@ -27,4 +27,21 @@ describe('parsePolicyValue', () => {
     expect(() => parsePolicyValue('x.y', 'percent', 5)).toThrow(/unknown value schema "percent"/);
     expect(() => parsePolicyValue('x.y', 'toString', 5)).toThrow(/unknown value schema/);
   });
+
+  it('keeps retention.audit_months at 24 or more (NFR row 11), and only that key', () => {
+    expect(parsePolicyValue('retention.audit_months', 'months', 24)).toBe(24);
+    expect(parsePolicyValue('retention.audit_months', 'months', JSON.parse('24.0'))).toBe(24);
+    for (const bad of [1, 23, 23.5]) {
+      expect(() => parsePolicyValue('retention.audit_months', 'months', bad)).toThrow(/retention\.audit_months/);
+    }
+    expect(() => parsePolicyValue('retention.audit_months', 'months', 1)).toThrow(/at least 24/);
+    expect(parsePolicyValue('other.months', 'months', 1)).toBe(1);
+  });
+
+  it('caps days at 730 and months at 120 (PO ruling on nuoikenh#80)', () => {
+    expect(parsePolicyValue('history.window_days', 'days', 730)).toBe(730);
+    expect(() => parsePolicyValue('history.window_days', 'days', 731)).toThrow(PolicyValueError);
+    expect(parsePolicyValue('retention.audit_months', 'months', 120)).toBe(120);
+    expect(() => parsePolicyValue('retention.audit_months', 'months', 121)).toThrow(PolicyValueError);
+  });
 });

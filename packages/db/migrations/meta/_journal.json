@@ -43,6 +43,13 @@
       "when": 1797598286225,
       "tag": "0005_publications",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797670972821,
+      "tag": "0006_policy_value_check",
+      "breakpoints": true
     }
   ]
 }

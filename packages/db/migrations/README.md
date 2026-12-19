@@ -40,3 +40,6 @@ and `revoke_consent()`, the only change `app` can make to a consent.
 §10.1): one live attempt per draft, revision and body, outcome moves checked by a trigger, a publication counted once
 per channel and post id, and `deleted_at` set once and only after a `deletion_confirmed` event. Functions in
 `src/publish.ts`.
+
+`0006_policy_value_check` (nuoikenh#80) is hand-written (`--custom`): `policy_value_ok()` and a new `set_policy` that
+checks the value first, with the same rules as `packages/domain/src/policy.ts`.

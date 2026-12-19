@@ -80,6 +80,7 @@ describe('migrations', () => {
       { name: 'draft_revisions_same_platform_collision', secdef: false },
       { name: 'eligibility', secdef: false },
       { name: 'niches_never_deleted', secdef: false },
+      { name: 'policy_value_ok', secdef: false },
       { name: 'publications_deleted_once', secdef: false },
       { name: 'publish_attempts_transition', secdef: false },
       { name: 'release_legal_hold', secdef: true },
@@ -113,6 +114,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 6 });
+    expect(applied.rows[0]).toEqual({ n: 7 });
   });
 });
