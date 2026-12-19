@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0004_rights_eligibility` with the append-only `rights_decisions` (a correction or
+  renewal is a new row that supersedes the old one; evidence required for an eligible verdict; a `valid_until` or a
+  `no_expiry_reason`, never both) and `consents`, and `eligibility()` (data-model §4, without brand, atoms or review
+  level). For the given sources, assets and consents it returns each subject's verdict, its `limit_at` and every
+  reason it is not usable, taking the newest decision already in effect, so a revocation recorded later always
+  counts; `checkEligibility()` folds that into one answer with the earliest limit. UNKNOWN and
+  THIRD_PARTY are never eligible, `valid_until` is the first ineligible instant, and a FACT decision on a source
+  never clears an asset. `revoke_consent()` is the only change `app` can make to a consent. (nuoikenh#81)
 - `packages/db`: migration `0003_channels_drafts` with `niches`, `channels`, `platform_warnings`,
   `channel_mode_changes`, `core_contents`, `core_content_versions`, `channel_drafts`, `draft_revisions` and
   `review_decisions` (data-model §10.1). Checks cover the language tag, the channel status, the posting plan (0–3

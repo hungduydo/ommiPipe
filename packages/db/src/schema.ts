@@ -520,3 +520,96 @@ export const reviewDecisions = pgTable(
     foreignKey({ name: 'review_decisions_revision_fk', columns: [t.draftId, t.revision], foreignColumns: [draftRevisions.draftId, draftRevisions.revision] }),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Rights decisions and consents (nuoikenh#81, slice B, data-model §3 and §4, mapped to §10: no
+// brand, no atoms). Append-only for the app: a correction or renewal is a new row. `eligibility()`
+// in the migration reads them; see src/eligibility.ts.
+// ---------------------------------------------------------------------------------------------
+
+export const RIGHTS_SUBJECT_KINDS = ['source', 'asset'] as const;
+export type RightsSubjectKind = (typeof RIGHTS_SUBJECT_KINDS)[number];
+
+/**
+ * The rights history of one source or asset (BA rule 1, 5): one chain, each decision superseding the
+ * one before. `eligibility()` walks back from the newest and takes the first with `effective_from <= at`.
+ * `valid_until` is the first ineligible instant (exclusive, UTC); a row without it records why.
+ */
+export const rightsDecisions = pgTable(
+  'rights_decisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    subjectKind: text('subject_kind').$type<RightsSubjectKind>().notNull(),
+    /** A `sources` or `assets` id; a trigger checks that it exists. */
+    subjectId: uuid('subject_id').notNull(),
+    classification: rightsClass('classification').notNull(),
+    verdict: rightsVerdict('verdict').notNull(),
+    /** Required unless the verdict is `ineligible`. */
+    evidenceRef: text('evidence_ref'),
+    permittedUses: text('permitted_uses').array().notNull().default(sql`'{}'::text[]`),
+    permittedPlatforms: platform('permitted_platforms').array().notNull().default(sql`'{}'::platform[]`),
+    effectiveFrom: timestamp('effective_from', { withTimezone: true }).notNull(),
+    validUntil: timestamp('valid_until', { withTimezone: true }),
+    noExpiryReason: noExpiryReason('no_expiry_reason'),
+    reviewerId: uuid('reviewer_id').notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The decision this one corrects; same subject, and each decision is superseded at most once. */
+    supersedesId: uuid('supersedes_id'),
+    createdAt: createdAt(),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    check('rights_decisions_subject_kind_known', sql.raw(`subject_kind IN (${RIGHTS_SUBJECT_KINDS.map((k) => `'${k}'`).join(', ')})`)),
+    check('rights_decisions_eligible_needs_evidence', sql`verdict = 'ineligible' OR evidence_ref IS NOT NULL`),
+    notBlank('rights_decisions_evidence_ref_not_blank', 'evidence_ref', true),
+    check('rights_decisions_expiry_or_reason', sql`(valid_until IS NULL) = (no_expiry_reason IS NOT NULL)`),
+    check('rights_decisions_valid_after_effective', sql`valid_until IS NULL OR valid_until > effective_from`),
+    check('rights_decisions_fact_only_on_sources', sql`classification <> 'FACT' OR subject_kind = 'source'`),
+    noEmptyEntries('rights_decisions_permitted_uses_entries', 'permitted_uses'),
+    check('rights_decisions_permitted_platforms_no_null', sql`array_position(permitted_platforms, NULL) IS NULL`),
+    check('rights_decisions_not_self_superseding', sql`supersedes_id IS DISTINCT FROM id`),
+    unique('rights_decisions_subject_id_unique').on(t.subjectKind, t.subjectId, t.id),
+    unique('rights_decisions_supersedes_once').on(t.supersedesId),
+    // With supersedes_once and the same-subject key, the history of a subject is one chain: every
+    // later decision must supersede the newest one (TL on #81, data-model §4 rule 1).
+    uniqueIndex('rights_decisions_one_root')
+      .on(t.subjectKind, t.subjectId)
+      .where(sql`supersedes_id IS NULL`),
+    foreignKey({
+      name: 'rights_decisions_supersedes_same_subject_fk',
+      columns: [t.subjectKind, t.subjectId, t.supersedesId],
+      foreignColumns: [t.subjectKind, t.subjectId, t.id],
+    }),
+    index('rights_decisions_subject_effective_idx').on(t.subjectKind, t.subjectId, t.effectiveFrom.desc()),
+    index('rights_decisions_valid_until_idx')
+      .on(t.validUntil)
+      .where(sql`valid_until IS NOT NULL`),
+  ],
+);
+
+/**
+ * A person's consent for a consent-dependent asset (a recorded voice, a likeness). Insert-only for
+ * the app; `revoke_consent()` sets `revoked_at` once and logs it.
+ */
+export const consents = pgTable(
+  'consents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    personRef: text('person_ref').notNull(),
+    /** The uses the person agreed to; `eligibility()` needs the proposed use in it. */
+    scope: text('scope').array().notNull(),
+    evidenceRef: text('evidence_ref').notNull(),
+    effectiveFrom: timestamp('effective_from', { withTimezone: true }).notNull(),
+    validUntil: timestamp('valid_until', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    createdBy: uuid('created_by'),
+  },
+  () => [
+    notBlank('consents_person_ref_not_blank', 'person_ref'),
+    notBlank('consents_evidence_ref_not_blank', 'evidence_ref'),
+    check('consents_scope_not_empty', sql`cardinality(scope) > 0`),
+    noEmptyEntries('consents_scope_entries', 'scope'),
+    check('consents_valid_after_effective', sql`valid_until IS NULL OR valid_until > effective_from`),
+  ],
+);

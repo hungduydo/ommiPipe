@@ -29,7 +29,7 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channels.token_ref UPDATE',
 ];
 
-/** The tables of nuoikenh#74: `app` reads and inserts in each. */
+/** The tables of nuoikenh#74 and #81: `app` reads and inserts in each. */
 const SLICE_A2_TABLES = [
   'niches',
   'channels',
@@ -40,6 +40,8 @@ const SLICE_A2_TABLES = [
   'channel_drafts',
   'draft_revisions',
   'review_decisions',
+  'rights_decisions', // nuoikenh#81
+  'consents', // nuoikenh#81; revoked only through revoke_consent()
 ];
 
 describe('the app role', () => {
@@ -115,7 +117,7 @@ describe('the app role', () => {
     expect(rows.map((r) => r.grant)).toEqual([...APP_MAY_CHANGE].sort());
   });
 
-  it.each(SLICE_A2_TABLES)('reads and inserts %s, but cannot update its id or delete (nuoikenh#74)', async (table) => {
+  it.each(SLICE_A2_TABLES)('reads and inserts %s, but cannot update its id or delete (nuoikenh#74, #81)', async (table) => {
     const { rows } = await db.pool.query<{ privilege: string }>(
       `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = $1 order by 1`,
       [table],
