@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0005_publications` with `publish_attempts`, `publications` and `publication_events`
+  (data-model §5, §10.1). An attempt is tied to the exact body of its revision; its idempotency key is
+  `draft:revision:body sha256`, and only one attempt per key may be pending, uncertain or succeeded, so a retry
+  starts only after a definite failure. A trigger allows only pending → succeeded, failed or uncertain and
+  uncertain → succeeded or failed, keeps final attempts final and sets `escalated_at` once. A publication is unique
+  per channel and post id, and only for a succeeded attempt of the same draft with the same post id (composite
+  foreign key; only a succeeded attempt carries a post id); confirming the same post again is a no-op. `deleted_at` is set once and only with a
+  `deletion_confirmed` event; a 403 or a timeout is an observation. `app` inserts an attempt only as pending and
+  can't delete publications or events or change events. `src/publish.ts` has `startAttempt`, `confirmAttempt`,
+  `failAttempt`, `markAttemptUncertain`, `escalateAttempt` (audit row), `resolveAttempt` (a human, with evidence),
+  `recordObservation` and `confirmDeletion`. (nuoikenh#82)
+- `apps/worker`: the `publish.reconcile` queue. An uncertain attempt, or a deletion check that got a 403 or a
+  timeout, queues its steps (+2, +10, +60 min by default, `RECONCILE_DELAYS_SECONDS`) in the same transaction.
+  Each step asks a `PlatformLookup`: found → succeeded with one publication (or the post is live), absent →
+  failed (or the deletion is confirmed), unknown at the last step → escalated, logged and sent to Sentry, left
+  uncertain. Until the adapters (#76) the worker runs with a lookup that always answers unknown. (nuoikenh#82)
 - `packages/db`: migration `0004_rights_eligibility` with the append-only `rights_decisions` (a correction or
   renewal is a new row that supersedes the old one; evidence required for an eligible verdict; a `valid_until` or a
   `no_expiry_reason`, never both) and `consents`, and `eligibility()` (data-model §4, without brand, atoms or review

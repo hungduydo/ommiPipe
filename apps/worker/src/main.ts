@@ -5,6 +5,7 @@ import { PgBoss } from 'pg-boss';
 import { bossStorage } from './boss.js';
 import { createHealthServer, evaluateHealth, type Heartbeat } from './health.js';
 import { loadWorkerEnv } from './env.js';
+import { RECONCILE_QUEUE, registerReconcile, unconfiguredLookup } from './jobs/reconcile.js';
 import { cronJobs, registerCronJobs } from './jobs/register.js';
 import { jsonLog as log } from './log.js';
 
@@ -52,6 +53,14 @@ boss.on('error', (error) => {
 });
 await boss.start();
 await registerCronJobs(boss, cronJobs, { db: pool, log }, () => new Date());
+await registerReconcile(boss, {
+  pool,
+  lookup: unconfiguredLookup,
+  log,
+  report: (error, context) => Sentry.captureException(error, { tags: context }),
+  delaysSeconds: env.RECONCILE_DELAYS_SECONDS,
+  now: () => new Date(),
+});
 
 const shutdown = async (signal: string) => {
   log('info', 'shutting down', { signal });
@@ -69,4 +78,6 @@ log('info', 'worker ready', {
   healthPort: env.HEALTH_PORT,
   adaptersMode: env.ADAPTERS_MODE,
   jobs: cronJobs.map((job) => `${job.name} ${job.cron}`),
+  queues: [RECONCILE_QUEUE],
+  reconcileDelaysSeconds: env.RECONCILE_DELAYS_SECONDS,
 });

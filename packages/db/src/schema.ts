@@ -494,6 +494,8 @@ export const draftRevisions = pgTable(
   },
   (t) => [
     unique('draft_revisions_draft_revision_unique').on(t.draftId, t.revision),
+    // Lets a publish attempt name the exact body it sent (nuoikenh#82).
+    unique('draft_revisions_draft_revision_body_unique').on(t.draftId, t.revision, t.bodySha256),
     foreignKey({ name: 'draft_revisions_draft_same_channel_fk', columns: [t.channelId, t.draftId], foreignColumns: [channelDrafts.channelId, channelDrafts.id] }),
     check('draft_revisions_revision_positive', sql`revision > 0`),
     isSha256('draft_revisions_body_sha256_length', 'body_sha256'),
@@ -611,5 +613,124 @@ export const consents = pgTable(
     check('consents_scope_not_empty', sql`cardinality(scope) > 0`),
     noEmptyEntries('consents_scope_entries', 'scope'),
     check('consents_valid_after_effective', sql`valid_until IS NULL OR valid_until > effective_from`),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------
+// Slice D (nuoikenh#82, data-model §3, §5, §10.1): publish attempts, publications and their events.
+// ---------------------------------------------------------------------------------------------------
+
+/**
+ * One try at publishing a draft revision. It starts `pending`; a platform id makes it `succeeded`, a
+ * definite error `failed`, a timeout or 5xx after send `uncertain` (§5). A trigger allows only those
+ * moves and `uncertain → succeeded | failed`. The idempotency key (draft, revision, body) is unique among
+ * attempts that are not `failed`, so a retry is refused while one is pending, uncertain or succeeded
+ * (TL on #82). `app` inserts without the outcome columns and updates only those.
+ */
+export const publishAttempts = pgTable(
+  'publish_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channelId: uuid('channel_id').notNull(),
+    draftId: uuid('draft_id').notNull(),
+    revision: integer('revision').notNull(),
+    bodySha256: bytea('body_sha256').notNull(),
+    /** `draft_id:revision:body hex`, the key the adapters send (§10.1). */
+    idempotencyKey: text('idempotency_key')
+      .notNull()
+      .generatedAlwaysAs(sql`draft_id::text || ':' || revision::text || ':' || encode(body_sha256, 'hex')`),
+    attemptNo: integer('attempt_no').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    outcome: attemptOutcome('outcome').notNull().default('pending'),
+    externalId: text('external_id'),
+    error: jsonb('error'),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    /** Set once when reconciliation gives up and a human must decide (§5); the outcome stays `uncertain`. */
+    escalatedAt: timestamp('escalated_at', { withTimezone: true }),
+    /** The folded `checkEligibility()` result that allowed this attempt (§4, nuoikenh#81). */
+    eligibilitySnapshot: jsonb('eligibility_snapshot').notNull(),
+  },
+  (t) => [
+    unique('publish_attempts_channel_id_unique').on(t.channelId, t.id),
+    unique('publish_attempts_draft_revision_attempt_unique').on(t.draftId, t.revision, t.attemptNo),
+    // Target of publications' (attempt_id, draft_id, external_id) key: a publication names a succeeded
+    // attempt of the same draft with the same post id (TL review of nuoikenh#82).
+    unique('publish_attempts_id_draft_external_unique').on(t.id, t.draftId, t.externalId),
+    uniqueIndex('publish_attempts_idempotency_key_live')
+      .on(t.idempotencyKey)
+      .where(sql`outcome <> 'failed'`),
+    index('publish_attempts_open_idx')
+      .on(t.outcome)
+      .where(sql`outcome IN ('pending', 'uncertain')`),
+    foreignKey({ name: 'publish_attempts_draft_same_channel_fk', columns: [t.channelId, t.draftId], foreignColumns: [channelDrafts.channelId, channelDrafts.id] }),
+    foreignKey({
+      name: 'publish_attempts_revision_body_fk',
+      columns: [t.draftId, t.revision, t.bodySha256],
+      foreignColumns: [draftRevisions.draftId, draftRevisions.revision, draftRevisions.bodySha256],
+    }),
+    check('publish_attempts_attempt_no_positive', sql`attempt_no >= 1`),
+    isSha256('publish_attempts_body_sha256_length', 'body_sha256'),
+    check('publish_attempts_succeeded_has_external_id', sql`outcome <> 'succeeded' OR external_id IS NOT NULL`),
+    check('publish_attempts_external_id_only_when_succeeded', sql`external_id IS NULL OR outcome = 'succeeded'`),
+    notBlank('publish_attempts_external_id_not_blank', 'external_id', true),
+    check('publish_attempts_finished_when_final', sql`(outcome IN ('succeeded', 'failed')) = (finished_at IS NOT NULL)`),
+    check('publish_attempts_escalated_not_pending', sql`escalated_at IS NULL OR outcome <> 'pending'`),
+    check('publish_attempts_eligibility_snapshot_object', sql`jsonb_typeof(eligibility_snapshot) = 'object'`),
+  ],
+);
+
+/** A post that is live (or was). `deleted_at` is set once, after a `deletion_confirmed` event (§5). */
+export const publications = pgTable(
+  'publications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channelId: uuid('channel_id').notNull(),
+    draftId: uuid('draft_id').notNull(),
+    /** The attempt that confirmed it. */
+    attemptId: uuid('attempt_id').notNull(),
+    externalId: text('external_id').notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('publications_channel_id_unique').on(t.channelId, t.id),
+    unique('publications_channel_external_id_unique').on(t.channelId, t.externalId),
+    unique('publications_attempt_unique').on(t.attemptId),
+    index('publications_channel_published_idx').on(t.channelId, t.publishedAt.desc()),
+    foreignKey({ name: 'publications_draft_same_channel_fk', columns: [t.channelId, t.draftId], foreignColumns: [channelDrafts.channelId, channelDrafts.id] }),
+    foreignKey({ name: 'publications_attempt_same_channel_fk', columns: [t.channelId, t.attemptId], foreignColumns: [publishAttempts.channelId, publishAttempts.id] }),
+    // Only a succeeded attempt carries an external_id, so this ties a publication to one (nuoikenh#82).
+    foreignKey({
+      name: 'publications_attempt_succeeded_fk',
+      columns: [t.attemptId, t.draftId, t.externalId],
+      foreignColumns: [publishAttempts.id, publishAttempts.draftId, publishAttempts.externalId],
+    }),
+    notBlank('publications_external_id_not_blank', 'external_id'),
+  ],
+);
+
+/** Append-only. At most one `deletion_confirmed` per publication, so a second is a no-op (§5). */
+export const publicationEvents = pgTable(
+  'publication_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    channelId: uuid('channel_id').notNull(),
+    publicationId: uuid('publication_id').notNull(),
+    kind: pubEventKind('kind').notNull(),
+    observedAt: timestamp('observed_at', { withTimezone: true }).notNull(),
+    /** `platform`, `reconcile`, or the owner's id. */
+    actor: text('actor').notNull(),
+    reason: text('reason'),
+    payload: jsonb('payload'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('publication_events_one_deletion')
+      .on(t.publicationId)
+      .where(sql`kind = 'deletion_confirmed'`),
+    index('publication_events_publication_idx').on(t.publicationId, t.observedAt),
+    foreignKey({ name: 'publication_events_publication_same_channel_fk', columns: [t.channelId, t.publicationId], foreignColumns: [publications.channelId, publications.id] }),
+    notBlank('publication_events_actor_not_blank', 'actor'),
+    notBlank('publication_events_reason_not_blank', 'reason', true),
   ],
 );

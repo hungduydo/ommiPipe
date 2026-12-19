@@ -14,6 +14,24 @@ export {
 export { migrationsFolder, runMigrations } from './migrate.js';
 export { getPolicy, setPolicy, UnknownPolicyKeyError, type ActorKind, type PolicyChange } from './policy.js';
 export { createPool, type PoolOptions } from './pool.js';
+export {
+  AttemptInFlightError,
+  AttemptStateError,
+  confirmAttempt,
+  confirmDeletion,
+  escalateAttempt,
+  failAttempt,
+  getAttempt,
+  markAttemptUncertain,
+  recordObservation,
+  resolveAttempt,
+  startAttempt,
+  type AttemptOutcome,
+  type Confirmation,
+  type Connectable,
+  type PublicationObservation,
+  type PublishAttempt,
+} from './publish.js';
 export { purgeAuditLog } from './retention.js';
 export * as schema from './schema.js';
 export type { SqlClient } from './sql.js';

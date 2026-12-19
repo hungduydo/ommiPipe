@@ -83,6 +83,7 @@ services:
       <<: *app-env
       HEALTH_PORT: 8080
       PGAPPNAME: worker
+      RECONCILE_DELAYS_SECONDS: ${RECONCILE_DELAYS_SECONDS:-120,600,3600}
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s
