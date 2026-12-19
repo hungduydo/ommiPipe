@@ -9,6 +9,11 @@
 #   → a restore into the now non-empty database is refused (exit 3) and changes nothing
 #   → AC6 same cluster (roles already there), database dropped and created again: restore, same checks
 #   → AC7 a target with another owner name: restore.sh stops (exit 3) and leaves it untouched
+#   → nuoikenh#90 AC1: ≥ 10 MiB of incompressible rows, a second backup far above the 64 KiB pipe buffer:
+#     the pre-check passes (no SIGPIPE, no exit 141), the restore exits 0, the rows match, and the restore
+#     container writes no file at all (so no plaintext dump)
+#   → nuoikenh#90 AC3: a wrong age key and a truncated object each stop the pre-check with exit 3, no
+#     success message, and a fresh target is left untouched (no tables, no roles)
 #   → the 30-day lifecycle rule is on the bucket.
 # Exits 0 only if every check passes. Cleans up after itself.
 set -euo pipefail
@@ -21,11 +26,13 @@ compose=(docker compose --profile backup)
 network="${COMPOSE_PROJECT_NAME}_default"
 target=nk-roundtrip-target
 other=nk-roundtrip-other-owner
+untouched=nk-roundtrip-untouched
 keys="$(mktemp -d)"
+wrong_keys="$(mktemp -d)"
 cleanup() {
-  docker rm -f "$target" "$other" >/dev/null 2>&1 || true
+  docker rm -f "$target" "$other" "$untouched" >/dev/null 2>&1 || true
   "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
-  rm -rf -- "$keys"
+  rm -rf -- "$keys" "$wrong_keys"
 }
 trap cleanup EXIT
 
@@ -63,7 +70,18 @@ restore() { # TARGET_URL
   "${compose[@]}" run --rm --no-deps -v "$keys:/keys:ro" -e BACKUP_AGE_IDENTITY_FILE=/keys/id.txt -e TARGET_DATABASE_URL="$1" \
     backup restore.sh latest
 }
+# restore.sh in a container that then lists every regular file written on its own filesystem during the
+# run (temp and working directories included), one 'NEWFILE <path>' line each, and exits with restore.sh's
+# code. A plaintext dump on disk would show up here.
+restore_watched() { # TARGET_URL KEY_DIR OBJECT_KEY
+  "${compose[@]}" run --rm --no-deps -v "$2:/keys:ro" -e BACKUP_AGE_IDENTITY_FILE=/keys/id.txt -e TARGET_DATABASE_URL="$1" \
+    backup bash -c 'start="$(mktemp)"; restore.sh "$1"; rc=$?
+      find / -xdev \( -path /proc -o -path /sys -o -path /dev \) -prune -o -type f -newer "$start" -print 2>/dev/null | sed "s/^/NEWFILE /"
+      exit "$rc"' restore "$3"
+}
 q() { docker exec "$target" psql -U nuoikenh -d restored -XtAc "$1"; }
+src() { "${compose[@]}" exec -T postgres psql -U nuoikenh -d nuoikenh -XtAc "$1"; }
+migration_count="$(ls packages/db/migrations/*.sql | wc -l | tr -d ' ')"
 as_app_rw() { docker exec -e PGPASSWORD="$APP_DB_PASSWORD" "$target" psql -h 127.0.0.1 -U app_rw -d restored -XtA -v VERBOSITY=verbose -c "$1"; }
 
 # --- Source ---------------------------------------------------------------------------------------
@@ -104,7 +122,7 @@ check_restored() { # ROUND
   ok "AC1 ($round): roles, app grants (select, insert; no update, delete), audit and marker rows and the vector extension restored"
 
   quiet "${compose[@]}" run --rm --no-deps -e DATABASE_URL="$target_url" migrate || fail "AC2 ($round): migrate on the restored database"
-  [ "$(q "select count(*) from drizzle.__drizzle_migrations")" = "2" ] || fail "AC2 ($round): both migrations recorded as applied"
+  [ "$(q "select count(*) from drizzle.__drizzle_migrations")" = "$migration_count" ] || fail "AC2 ($round): all $migration_count migrations recorded as applied"
   ok "AC2 ($round): migrate exits 0 and sets the app_rw password"
 
   local denied
@@ -156,7 +174,65 @@ grep -q '"level":"info"' <<<"$out" && fail "AC7: a success message was printed. 
   || fail "AC7: the target was changed"
 ok "AC7: another owner name → exit 3, 'names must match', no success message, target untouched (no tables, no roles)"
 
+# --- nuoikenh#90 AC1: a dump far above the pipe buffer ---------------------------------------------
+# 12,000 audit rows of 1 KiB random hex each (≈ 12 MiB; hex halves under compression, so the dump stays
+# several MiB). pg_restore --list reads only the table of contents; before nuoikenh#90 the rest of the
+# stream hit a closed pipe and the pre-check died with SIGPIPE (exit 141).
+src "insert into audit_log (actor_kind, actor, action, subject_type, details)
+     select 'system', 'roundtrip', 'backup.bulk', 'test',
+            jsonb_build_object('blob', (select string_agg(md5(random()::text || g || i), '') from generate_series(1, 32) i))
+       from generate_series(1, 12000) g" >/dev/null
+bulk_bytes="$(src "select sum(octet_length(details::text)) from audit_log where action = 'backup.bulk'")"
+[ "$bulk_bytes" -ge $((10 * 1024 * 1024)) ] || fail "#90 AC1: only $bulk_bytes bytes of bulk rows, expected ≥ 10 MiB"
+bulk_sum="$(src "select count(*) || ':' || md5(string_agg(details::text, ',' order by id)) from audit_log where action = 'backup.bulk'")"
+sleep 1 # the object key has one-second resolution; this backup must be the newest
+"${compose[@]}" run --rm --no-deps -e BACKUP_AGE_RECIPIENTS="$recipient" backup backup.sh
+large_key="$("${compose[@]}" run --rm --no-deps backup bash -c 'source /opt/backup/common.sh; s3 s3 ls --recursive "s3://$BACKUP_BUCKET/$BACKUP_PREFIX/"' \
+  | awk '{print $3, $4}' | grep '\.dump\.age$' | sort -k2 | tail -n 1)"
+read -r large_size large_key <<<"$large_key"
+[ "$large_size" -ge $((1024 * 1024)) ] || fail "#90 AC1: the large backup is only $large_size bytes"
+
+docker exec "$target" psql -U nuoikenh -d postgres -qXc 'drop database restored with (force)' -c 'create database restored'
+set +e
+out="$(restore_watched "$target_url" "$keys" latest 2>&1)"
+code=$?
+set -e
+[ "$code" = "0" ] || fail "#90 AC1: restore of a $large_size-byte backup exited $code (141 = SIGPIPE in the pre-check). Output: $out"
+grep -q '^NEWFILE ' <<<"$out" && fail "#90 AC1: the restore wrote files to disk: $(grep '^NEWFILE ' <<<"$out" | tr '\n' ' ')"
+[ "$(q "select count(*) || ':' || md5(string_agg(details::text, ',' order by id)) from audit_log where action = 'backup.bulk'")" = "$bulk_sum" ] \
+  || fail "#90 AC1: the restored bulk rows differ from the source"
+ok "#90 AC1: $bulk_bytes bytes of rows, a $large_size-byte backup: pre-check passes, restore exits 0, rows match, no file written"
+
+# --- nuoikenh#90 AC3: an unreadable dump stops the pre-check with exit 3 ----------------------------
+# A fresh target with the right owner name, so the unreadable dump is the only reason to stop.
+start_target "$untouched" nuoikenh
+untouched_url="postgres://nuoikenh:restore@$untouched:5432/restored"
+docker run --rm -v "$wrong_keys:/k" --user "$(id -u):$(id -g)" nuoikenh-backup:local age-keygen -o /k/id.txt 2>/dev/null
+chmod 644 "$wrong_keys/id.txt" # throwaway test key that decrypts nothing here
+# Half of the large object: the table of contents decrypts and lists fine, then age hits the cut. Only the
+# drain plus pipefail can see that, so this is the case a pre-check that stops reading early would pass.
+truncated_key="truncated/$(basename "$large_key")"
+"${compose[@]}" run --rm --no-deps backup bash -c 'source /opt/backup/common.sh
+  s3 s3 cp --only-show-errors "s3://$BACKUP_BUCKET/$1" - | { head -c "$2"; cat >/dev/null; } | s3 s3 cp --only-show-errors - "s3://$BACKUP_BUCKET/$3"' \
+  truncate "$large_key" "$((large_size / 2))" "$truncated_key"
+
+check_unreadable() { # CASE KEY_DIR OBJECT_KEY
+  set +e
+  out="$(restore_watched "$untouched_url" "$2" "$3" 2>&1)"
+  code=$?
+  set -e
+  [ "$code" = "3" ] || fail "#90 AC3 ($1): restore.sh exit code is $code, expected 3. Output: $out"
+  grep -q "could not read the backup's table of contents" <<<"$out" || fail "#90 AC3 ($1): message. Output: $out"
+  grep -q '"level":"info"' <<<"$out" && fail "#90 AC3 ($1): a success message was printed. Output: $out"
+  grep -q '^NEWFILE ' <<<"$out" && fail "#90 AC3 ($1): files written: $(grep '^NEWFILE ' <<<"$out" | tr '\n' ' ')"
+  [ "$(docker exec "$untouched" psql -U nuoikenh -d restored -XtAc "select coalesce(to_regclass('public.audit_log')::text, 'none') || ' ' || (select count(*) from pg_roles where rolname in ('app', 'app_rw'))")" = "none 0" ] \
+    || fail "#90 AC3 ($1): the target was changed"
+  ok "#90 AC3 ($1): exit 3, 'could not read the table of contents', no success message, target untouched"
+}
+check_unreadable "wrong age key" "$wrong_keys" "$large_key"
+check_unreadable "truncated object" "$keys" "$truncated_key"
+
 rules="$("${compose[@]}" run --rm --no-deps backup aws --endpoint-url http://minio:9000 s3api get-bucket-lifecycle-configuration --bucket nuoikenh-backups --query 'Rules[0].Expiration.Days' --output text)"
 [ "$rules" = "30" ] || fail "lifecycle expiry is '$rules', expected 30"
 ok "lifecycle rule expires backups after 30 days"
-echo "PASS: backup and restore round trip (nuoikenh#72, nuoikenh#79 AC1–AC7)"
+echo "PASS: backup and restore round trip (nuoikenh#72, nuoikenh#79 AC1–AC7, nuoikenh#90 AC1 and AC3)"
