@@ -5,6 +5,7 @@ import { PgBoss } from 'pg-boss';
 import { bossStorage } from './boss.js';
 import { createHealthServer, evaluateHealth, type Heartbeat } from './health.js';
 import { loadWorkerEnv } from './env.js';
+import { logErrorReportingState } from './error-reporting.js';
 import { RECONCILE_QUEUE, registerReconcile, unconfiguredLookup } from './jobs/reconcile.js';
 import { cronJobs, registerCronJobs } from './jobs/register.js';
 import { jsonLog as log } from './log.js';
@@ -12,6 +13,7 @@ import { jsonLog as log } from './log.js';
 // Runs the pg-boss jobs (ADR-004) and keeps a heartbeat against the database so Compose can tell
 // whether it is alive. The schema is migrated by the one-shot `migrate` service before this starts.
 const env = loadWorkerEnv();
+logErrorReportingState(log);
 
 const pool = createPool(env.DATABASE_URL, {
   onError: (error) => log('error', 'idle database client error', { err: error.message }),

@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0006_policy_value_check` adds `policy_value_ok()`, and `set_policy` now refuses a value
+  the app would refuse, with `22023` naming the key: a cosine outside 0–1, days that are not a whole number from 1
+  to 730, months that are not a whole number from 1 to 120, `retention.audit_months` under 24 (NFR row 11), JSON or SQL null, any other JSON type, and any
+  unknown `value_schema`. A whole number written as `24.0` is stored as `24`. The migration stops if a current
+  value breaks these rules. (nuoikenh#80)
+- `apps/worker`: a failed job run is reported to Sentry, tagged with the job name, as well as logged, so a stopped
+  `retention.*` job is seen. Without `SENTRY_DSN` the worker logs once at start that error reporting is off.
+  (nuoikenh#80)
 - `packages/db`: migration `0005_publications` with `publish_attempts`, `publications` and `publication_events`
   (data-model §5, §10.1). An attempt is tied to the exact body of its revision; its idempotency key is
   `draft:revision:body sha256`, and only one attempt per key may be pending, uncertain or succeeded, so a retry

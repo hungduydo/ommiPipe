@@ -1,5 +1,7 @@
+import * as Sentry from '@sentry/node';
 import type { PgBoss } from 'pg-boss';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { logErrorReportingState } from '../src/error-reporting.js';
 import { cronJobs, registerCronJobs } from '../src/jobs/register.js';
 import { retentionAudit, retentionJobs, toCronJob, type RetentionJob } from '../src/jobs/retention.js';
 import type { CronJob, JobContext } from '../src/jobs/types.js';
@@ -69,5 +71,57 @@ describe('registerCronJobs', () => {
     await registerCronJobs(boss as unknown as PgBoss, [{ name: 'system.z', cron: '* * * * *', run }], { db, log }, () => at);
     await expect(handlers.get('system.z')!([{ id: 'j2' }])).rejects.toThrow('db gone');
     expect(log).toHaveBeenCalledWith('error', 'job failed', { job: 'system.z', id: 'j2', err: 'db gone' });
+  });
+});
+
+describe('error reporting (nuoikenh#80, AC6)', () => {
+  // A stub transport records what would be sent to Sentry; nothing leaves the machine.
+  const sent: Array<{ type: string; job?: string; message?: string }> = [];
+  beforeAll(() => {
+    Sentry.init({
+      dsn: 'https://public@sentry.invalid/1',
+      defaultIntegrations: false,
+      transport: () => ({
+        send: async (envelope) => {
+          for (const [header, payload] of envelope[1]) {
+            const event = payload as { tags?: Record<string, string>; exception?: { values?: Array<{ value?: string }> } };
+            sent.push({ type: String(header.type), job: event.tags?.job, message: event.exception?.values?.[0]?.value });
+          }
+          return {};
+        },
+        flush: async () => true,
+      }),
+    });
+  });
+  afterAll(async () => {
+    await Sentry.close();
+  });
+
+  it('a failed retention run reaches Sentry with the job name and the error, and is still logged and rethrown', async () => {
+    const handlers = new Map<string, (jobs: Array<{ id: string }>) => Promise<unknown>>();
+    const boss = {
+      createQueue: vi.fn(async () => {}),
+      schedule: vi.fn(async () => {}),
+      work: vi.fn(async (name: string, handler: (jobs: Array<{ id: string }>) => Promise<unknown>) => void handlers.set(name, handler)),
+    };
+    const log = vi.fn<Log>();
+    const refused = new Error('policy retention.audit_months is 1, under the 24-month minimum (NFR row 11)');
+    const job = toCronJob({ name: 'retention.audit', cron: '17 3 * * *', purge: vi.fn<RetentionJob['purge']>().mockRejectedValue(refused) });
+    await registerCronJobs(boss as unknown as PgBoss, [job], { db, log }, () => at);
+
+    await expect(handlers.get('retention.audit')!([{ id: 'j3' }])).rejects.toBe(refused);
+    await Sentry.flush(2000);
+
+    expect(sent).toContainEqual({ type: 'event', job: 'retention.audit', message: refused.message });
+    expect(log).toHaveBeenCalledWith('error', 'job failed', { job: 'retention.audit', id: 'j3', err: refused.message });
+  });
+
+  it('logs once at start when no DSN is set, and stays quiet when reporting is on', () => {
+    const log = vi.fn<Log>();
+    logErrorReportingState(log, false);
+    expect(log).toHaveBeenCalledExactlyOnceWith('warn', 'error reporting off (no SENTRY_DSN)');
+    log.mockClear();
+    logErrorReportingState(log, true);
+    expect(log).not.toHaveBeenCalled();
   });
 });
