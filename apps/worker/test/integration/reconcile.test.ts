@@ -96,7 +96,7 @@ describe('publish.reconcile (nuoikenh#82)', () => {
     });
     const core = await insert('core_contents', { niche_id: niche.id, language: 'en', topic_id: randomUUID() });
     const ccv = await insert('core_content_versions', { core_content_id: core.id, version: 1, brief: { claims: [] }, policy_version: 'p1' });
-    const draft = await insert('channel_drafts', { channel_id: channel.id, core_content_version_id: ccv.id, kind: 'post', slot_at: new Date((slot += 3_600_000)), status: 'approved' });
+    const draft = await insert('channel_drafts', { channel_id: channel.id, core_content_version_id: ccv.id, kind: 'post', slot_at: new Date((slot += 3_600_000)), status: 'drafting' }); // #94: new drafts start in drafting
     const body = `post ${randomUUID()}`;
     await insert('draft_revisions', { channel_id: channel.id, draft_id: draft.id, revision: 1, body: { text: body }, body_sha256: sha(body), created_by: 'system' });
     return startAttempt(rw, { draftId: draft.id, revision: 1, eligibilitySnapshot: { eligible: true } });
