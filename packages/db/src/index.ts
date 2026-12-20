@@ -1,7 +1,9 @@
 export {
+  activateChannel,
   connectChannel,
   createNiche,
   DuplicateNicheError,
+  getActivationToken,
   getChannel,
   isKnownTimezone,
   listNichePeriods,
@@ -9,6 +11,7 @@ export {
   UnknownNicheError,
   updateChannelSettings,
   useOAuthState,
+  type ActivationTokenRow,
   type Actor,
   type ChannelSettings,
   type Niche,

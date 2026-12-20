@@ -8,6 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `apps/api`: `POST /channels/:id/activate` (design #61 §1, §4), behind the service token. A channel in `setup`
+  becomes `active`, with `nurtured_from` = today in its time zone and a `channel.activate` audit row, only when
+  every check passes. Otherwise it is 422 `activation_refused` with every reason at once: `token_missing` (no
+  token, a failed check or an expired token), `scope_missing:<scope>`, `platform_not_in_mvp`,
+  `language_not_supported`. Nothing is written, and the channel stays in `setup` with no slots and no jobs. An
+  active channel activated again is 200 and changes nothing; a paused or closed one is 409
+  `channel_not_in_setup`. YouTube is accepted with `publishMode: "dry_run"` (D44). The slots come from the next
+  `schedule.plan` sweep, queued by the status change (#85). (nuoikenh#91)
+- `packages/domain`: `activationReasons`, `ACTIVATION_SCOPES` (#86's scopes plus YouTube's from design #61 §3),
+  `MVP_PLATFORMS` and `publishModeOf`. `packages/db`: `activateChannel`, a single statement that only updates
+  while the checks still hold (still in `setup`, a usable token with the scopes), and `getActivationToken`.
+  (nuoikenh#91)
 - `packages/db`: migration `0010_schedule` with `schedule_slots` (`unique (channel_id, kind, slot_at)`; a slot
   exists before any content, and `draft.adapt` fills it with the `channel_drafts` row of the same key) and
   `schedule_runs` (one row per channel and local day, `planned` or `failed` with a reason). `app` only selects
