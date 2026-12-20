@@ -9,5 +9,5 @@
     "noEmit": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "scenes", "tests/compositions"]
+  "include": ["src", "scenes", "tests/compositions", "tests/unit"]
 }

@@ -11,7 +11,10 @@ import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'canvas')
 PURE = ('core', 'scene', 'rig')
-FORBIDDEN_IMPORT = re.compile(r"""from\s+['"](react|remotion|@remotion/[^'"]*|[^'"]*CanvasScene|[^'"]*/draw/[^'"]*|[^'"]*/font)['"]""")
+DRAWING = ('draw', 'environments')  # canvas, but no React or Remotion: stills can draw without a composition
+MAX_LINES = 600
+FORBIDDEN_IMPORT = re.compile(r"""from\s+['"](react|remotion|@remotion/[^'"]*|[^'"]*CanvasScene|[^'"]*/(?:draw|environments|library)(?:/[^'"]*)?|[^'"]*/font)['"]""")
+FRAMEWORK_IMPORT = re.compile(r"""from\s+['"](react|remotion|@remotion/[^'"]*|[^'"]*CanvasScene|[^'"]*/library(?:/[^'"]*)?|[^'"]*/font)['"]""")
 # Canvas types, and DOM access (`window.` / `document.`): a parameter may still be called `window`.
 FORBIDDEN_USE = re.compile(r'\b(CanvasRenderingContext2D|CanvasGradient|HTMLCanvasElement|(?<![\w.])(?:document|window)(?=\.))\b')
 
@@ -40,6 +43,24 @@ class EngineLayout(unittest.TestCase):
                     found.append(f'{os.path.relpath(path, ROOT)}:{n}: {line.strip()}')
         self.assertEqual(found, [], 'module-level let/var under src/canvas')
 
+    def test_no_file_over_600_lines(self):
+        found = []
+        for path in sources(ROOT):
+            with open(path, encoding='utf-8') as fh:
+                n = len(fh.read().rstrip('\n').split('\n'))
+            if n > MAX_LINES:
+                found.append(f'{os.path.relpath(path, ROOT)}: {n} lines')
+        self.assertEqual(found, [], f'files under src/canvas over {MAX_LINES} lines (nuoikenh#96)')
+
+    def test_drawing_imports_no_react_or_remotion(self):
+        found = []
+        for sub in DRAWING:
+            for path in sources(os.path.join(ROOT, sub)):
+                with open(path, encoding='utf-8') as fh:
+                    text = code(fh.read())
+                found += [f'{os.path.relpath(path, ROOT)}: imports {m.group(1)}' for m in FRAMEWORK_IMPORT.finditer(text)]
+        self.assertEqual(found, [])
+
     def test_pure_modules_import_no_react_remotion_or_canvas(self):
         found = []
         for sub in PURE:
@@ -54,6 +75,10 @@ class EngineLayout(unittest.TestCase):
     def test_the_rules_see_a_violation(self):
         self.assertTrue(FORBIDDEN_IMPORT.search("import React from 'react';"))
         self.assertTrue(FORBIDDEN_IMPORT.search("import {staticFile} from 'remotion';"))
+        self.assertTrue(FORBIDDEN_IMPORT.search("import {ENVIRONMENTS} from '../environments/index';"))
+        self.assertTrue(FORBIDDEN_IMPORT.search("import {resolveSet} from '../library/load';"))
+        self.assertTrue(FRAMEWORK_IMPORT.search("import {spring} from 'remotion';"))
+        self.assertFalse(FRAMEWORK_IMPORT.search("import {rng} from '../core/rng';"))
         self.assertTrue(FORBIDDEN_IMPORT.search("import {x} from '../CanvasScene';"))
         self.assertTrue(FORBIDDEN_USE.search('const f = (ctx: CanvasRenderingContext2D) => 1;'))
         self.assertTrue(FORBIDDEN_USE.search('const w = window.innerWidth;'))

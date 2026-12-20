@@ -11,6 +11,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- Engine refactor B (card #53, slice nuoikenh#96). No behaviour change: all golden frames are unchanged.
+  - `src/canvas/draw/` (palette, `character/` front, side, limbs and props, block, effects, `frame.ts`), `environments/` and `library/load.ts`. `CanvasScene.tsx` is composition only (107 lines).
+  - Environments: one file per set (giza, giza-wide, quarry, river, boat) implementing `{id, drawBack, drawFront?, sway?}`, plus a registry in `environments/index.ts`. To add one: a file and one registry entry.
+  - `Preset` is a string. An unknown preset in `background` or a shot fails validation naming it and listing the known ones (`validateSpec(spec, presets)` takes the registry's ids). `tools/test_environments.py` checks it.
+  - `tools/test_engine_layout.py`: no file under `src/canvas` over 600 lines; `draw/` and `environments/` import no React or Remotion.
 - Engine refactor A (card #53, slice nuoikenh#95). No behaviour change: all golden frames are unchanged.
   - No module-level state: `createSceneContext(spec)` builds a `SceneContext` per `CanvasScene` instance (resolved spec, drawing cursor, pose caches, far-limb shade), passed as the first argument. Two scenes in one page no longer overwrite each other.
   - `src/canvas/core/` (vector math, easing and the spring, rng, IK, poses and sampling), `scene/` (spec types, defaults, constants, validation, context, timeline) and `rig/` (skeleton, constraints and contact solve, per-frame pose). They import no React, Remotion or canvas code.

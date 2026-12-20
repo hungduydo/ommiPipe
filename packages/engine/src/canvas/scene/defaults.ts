@@ -111,7 +111,6 @@ export const MOODS: Record<Mood, {bg: typeof DEFAULTS.background; light: Light}>
   },
 };
 
-export const PRESETS = ['giza', 'giza-wide', 'quarry', 'river', 'boat'];
 
 export const VIEWS: View[] = ['front', 'side'];
 
