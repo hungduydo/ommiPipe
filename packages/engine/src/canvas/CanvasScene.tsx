@@ -3,9 +3,7 @@
 // Each frame is redrawn from scratch; everything is a function of the frame number, so renders are always deterministic.
 import React, {useLayoutEffect, useRef} from 'react';
 import {AbsoluteFill, Audio, CalculateMetadataFunction, Sequence, spring, staticFile, useCurrentFrame} from 'remotion';
-import {loadFont} from '@remotion/google-fonts/BeVietnamPro';
-
-const {fontFamily} = loadFont('normal', {weights: ['600', '800'], subsets: ['vietnamese', 'latin']});
+import {fontFamily} from './font';
 
 /* ------------------------------ scene spec (JSON) ------------------------------ */
 
