@@ -64,6 +64,13 @@
       "when": 1797746225502,
       "tag": "0008_channel_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797746483300,
+      "tag": "0009_directus_login",
+      "breakpoints": true
     }
   ]
 }
