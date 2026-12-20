@@ -131,6 +131,67 @@ GRANT SELECT, INSERT ON voice_profiles, voice_profile_decisions TO app;
 --> statement-breakpoint
 GRANT UPDATE (profile) ON voice_profiles TO app;
 --> statement-breakpoint
+-- policy_value_ok as in 0006 (nuoikenh#80), plus `ai_ism_list`, the value schema of ai_ism.en. TL on nuoikenh#92:
+-- whichever of #80 and #92 merges second adds it, or set_policy refuses the seed below. The rules are
+-- aiIsmListSchema in packages/domain/src/voice.ts, and test/integration/policy-value.test.ts runs both on one
+-- case table: a non-empty array of objects with exactly pattern, category and action, all strings; pattern and
+-- action not blank (blank by JavaScript's trim: these whitespace characters); category one of the BA's four; no
+-- pattern twice, ignoring case and surrounding whitespace; at most 32 KB as jsonb text (as the profile check).
+CREATE OR REPLACE FUNCTION policy_value_ok(p_schema text, p_key text, p_value jsonb)
+RETURNS boolean
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v numeric;
+  sp constant text := '[ \t\n\v\f\r\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]';
+  e jsonb;
+  p text;
+  seen text[] := '{}';
+BEGIN
+  IF p_schema = 'ai_ism_list' THEN
+    IF p_value IS NULL OR jsonb_typeof(p_value) IS DISTINCT FROM 'array' OR jsonb_array_length(p_value) = 0
+       OR octet_length(p_value::text) > 32768 THEN
+      RETURN false;
+    END IF;
+    FOR e IN SELECT x FROM jsonb_array_elements(p_value) AS x LOOP
+      IF jsonb_typeof(e) <> 'object'
+         OR (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(e) AS k) IS DISTINCT FROM ARRAY['action', 'category', 'pattern']
+         OR jsonb_typeof(e -> 'pattern') <> 'string' OR jsonb_typeof(e -> 'category') <> 'string'
+         OR jsonb_typeof(e -> 'action') <> 'string'
+         OR (e ->> 'pattern') ~ ('^' || sp || '*$') OR (e ->> 'action') ~ ('^' || sp || '*$')
+         OR (e ->> 'category') NOT IN ('stock_opening', 'inflated_description', 'vague_phrasing', 'formulaic_transition') THEN
+        RETURN false;
+      END IF;
+      p := lower(regexp_replace(e ->> 'pattern', '^' || sp || '+|' || sp || '+$', '', 'g'));
+      IF p = ANY (seen) THEN
+        RETURN false;
+      END IF;
+      seen := seen || p;
+    END LOOP;
+    RETURN true;
+  END IF;
+  IF p_schema IS NULL OR p_value IS NULL OR jsonb_typeof(p_value) IS DISTINCT FROM 'number' THEN
+    RETURN false;
+  END IF;
+  v := (p_value #>> '{}')::numeric;
+  IF p_schema = 'cosine' THEN
+    IF v < 0 OR v > 1 THEN RETURN false; END IF;
+  ELSIF p_schema = 'days' THEN
+    IF v <> trunc(v) OR v < 1 OR v > 730 THEN RETURN false; END IF;
+  ELSIF p_schema = 'months' THEN
+    IF v <> trunc(v) OR v < 1 OR v > 120 THEN RETURN false; END IF;
+  ELSE
+    RETURN false;
+  END IF;
+  IF p_key = 'retention.audit_months' AND v < 24 THEN
+    RETURN false;
+  END IF;
+  RETURN true;
+END
+$$;
+--> statement-breakpoint
 -- The English editing list (BA spec of nuoikenh#19) as versioned policy data. Its zod schema is
 -- `ai_ism_list` in packages/domain. Editing guidance only, never a publishing gate (D33).
 INSERT INTO policy_keys (key, description, value_schema) VALUES
@@ -177,4 +238,4 @@ SELECT set_policy('ai_ism.en', '[
   {"pattern": "now more than ever", "category": "formulaic_transition", "action": "specify the comparison"},
   {"pattern": "needless to say", "category": "formulaic_transition", "action": "omit the preface"},
   {"pattern": "one thing is certain", "category": "formulaic_transition", "action": "state the supported claim"}
-]'::jsonb, 'system', 'migration 0004_voice_profiles', 'Initial list from the BA spec of nuoikenh#19 (English editing examples)');
+]'::jsonb, 'system', 'migration 0007_voice_profiles', 'Initial list from the BA spec of nuoikenh#19 (English editing examples)');

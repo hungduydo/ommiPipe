@@ -301,6 +301,29 @@ describe('voice profiles (nuoikenh#92)', () => {
       }
       expect((await db.pool.query(`select version from policy_config_current where key = 'ai_ism.en'`)).rows[0]).toEqual(current);
     });
+
+    it('ai_ism.en: the database refuses a bad list too, when set_policy is called directly as app_rw (22023, nuoikenh#80)', async () => {
+      const current = (await db.pool.query(`select version from policy_config_current where key = 'ai_ism.en'`)).rows[0];
+      for (const value of [
+        [{ pattern: ' ', category: 'stock_opening', action: 'start with the event' }],
+        [{ pattern: 'delve', category: 'made_up', action: 'examine' }],
+        [
+          { pattern: 'Delve into', category: 'vague_phrasing', action: 'examine' },
+          { pattern: 'delve into', category: 'vague_phrasing', action: 'look at' },
+        ],
+      ]) {
+        await expect(app.query(`select set_policy('ai_ism.en', $1::jsonb, 'system', 'system', 'test')`, [JSON.stringify(value)])).rejects.toMatchObject({
+          code: '22023',
+        });
+      }
+      expect((await db.pool.query(`select version from policy_config_current where key = 'ai_ism.en'`)).rows[0]).toEqual(current);
+      const ok = [{ pattern: 'delve into', category: 'vague_phrasing', action: 'examine' }];
+      await app.query(`select set_policy('ai_ism.en', $1::jsonb, 'system', 'system', 'test')`, [JSON.stringify(ok)]);
+      expect((await db.pool.query(`select version, value from policy_config_current where key = 'ai_ism.en'`)).rows[0]).toEqual({
+        version: current.version + 1,
+        value: ok,
+      });
+    });
   });
 
   describe('AC5: seeds and kept rows', () => {
@@ -324,7 +347,8 @@ describe('voice profiles (nuoikenh#92)', () => {
     });
 
     it('the ai_ism.en seed is the BA list of 40 entries and parses with the zod schema', async () => {
-      const { rows } = await app.query(`select value, version from policy_config_current where key = 'ai_ism.en'`);
+      // version 1 is the seed; other tests in this file add later versions
+      const { rows } = await app.query(`select value, version from policy_config where key = 'ai_ism.en' and version = 1`);
       expect(rows[0].version).toBe(1);
       const list = aiIsmListSchema.parse(rows[0].value);
       expect(list).toHaveLength(40);

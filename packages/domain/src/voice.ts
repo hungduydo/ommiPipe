@@ -93,6 +93,7 @@ export const aiIsmListSchema = z
     }),
   )
   .min(1)
+  .refine(sizeOk, `the list must be at most ${VOICE_PROFILE_MAX_BYTES / 1024} KB`)
   .superRefine((entries, ctx) => {
     const seen = new Set<string>();
     entries.forEach((entry, index) => {

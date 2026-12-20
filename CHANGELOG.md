@@ -27,7 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - approval only through `approve_voice_profile()`, which supersedes the old version, approves the draft and
     records the decision in one transaction, under a per-channel lock;
   - `draft_revisions.voice_profile_id` must name a profile of the same channel;
-  - the `ai_ism.en` policy key, seeded with the BA's English editing list.
+  - the `ai_ism.en` policy key, seeded with the BA's English editing list; `policy_value_ok()` (#80) gains the
+    `ai_ism_list` schema with the zod rules, so `set_policy` refuses a bad list in the database too.
   `saveVoiceDraft`, `approveVoiceProfile`, `requestVoiceChanges`, `getApprovedVoiceProfile` and
   `seedVoiceExample` (the BA's worked example, as a draft only). (nuoikenh#92)
 - `packages/domain`: the voice profile zod schema (design #19 §3): partial for a draft, full for approval,
