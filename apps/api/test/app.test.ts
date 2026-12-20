@@ -2,9 +2,10 @@ import type { DbHealth } from '@nuoikenh/db';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { loadApiEnv } from '../src/env.js';
+import { asOwner, TEST_SERVICE_TOKEN } from './support.js';
 
 const healthz = async (checkDb: () => Promise<DbHealth>) => {
-  const app = buildApp({ checkDb });
+  const app = buildApp({ checkDb, serviceToken: TEST_SERVICE_TOKEN });
   try {
     return await app.inject({ method: 'GET', url: '/healthz' });
   } finally {
@@ -38,22 +39,25 @@ describe('GET /healthz', () => {
     expect(res.json().db).toBe('down');
   });
 
-  it('returns 404 for an unknown route', async () => {
-    const app = buildApp({ checkDb: async () => ({ status: 'up', latencyMs: 0 }) });
-    const res = await app.inject({ method: 'GET', url: '/nope' });
+  it('an unknown route is a 401 without the token (AC11) and a 404 with it', async () => {
+    const app = buildApp({ checkDb: async () => ({ status: 'up', latencyMs: 0 }), serviceToken: TEST_SERVICE_TOKEN });
+    const anonymous = await app.inject({ method: 'GET', url: '/nope' });
+    const owner = await app.inject({ method: 'GET', url: '/nope', headers: asOwner() });
     await app.close();
-    expect(res.statusCode).toBe(404);
+    expect(anonymous.statusCode).toBe(401);
+    expect(owner.statusCode).toBe(404);
   });
 });
 
 describe('loadApiEnv', () => {
   const DATABASE_URL = 'postgres://u:p@db:5432/app';
+  const API_SERVICE_TOKEN = TEST_SERVICE_TOKEN;
 
   it('defaults HOST and PORT', () => {
-    expect(loadApiEnv({ DATABASE_URL })).toMatchObject({ HOST: '0.0.0.0', PORT: 3000 });
+    expect(loadApiEnv({ DATABASE_URL, API_SERVICE_TOKEN })).toMatchObject({ HOST: '0.0.0.0', PORT: 3000 });
   });
 
   it.each(['0', '70000', 'abc', '3.5'])('rejects PORT=%s', (PORT) => {
-    expect(() => loadApiEnv({ DATABASE_URL, PORT })).toThrow(/PORT/);
+    expect(() => loadApiEnv({ DATABASE_URL, API_SERVICE_TOKEN, PORT })).toThrow(/PORT/);
   });
 });

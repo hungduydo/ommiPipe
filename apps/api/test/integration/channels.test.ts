@@ -3,6 +3,7 @@ import { createPool, getChannel, listNichePeriods } from '@nuoikenh/db';
 import { createTestDatabase, type TestDatabase } from '@nuoikenh/db/testing';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import { asOwner, TEST_SERVICE_TOKEN } from '../support.js';
 
 // nuoikenh#84: POST /niches and PATCH /channels/:id (design #61 §4, §6), on the app_rw login as in Compose.
 describe('niche and channel API (nuoikenh#84)', () => {
@@ -12,7 +13,7 @@ describe('niche and channel API (nuoikenh#84)', () => {
   beforeAll(async () => {
     db = await createTestDatabase(inject('postgresUrl'));
     rw = createPool(db.runtimeUrl);
-    app = buildApp({ checkDb: async () => ({ status: 'up', latencyMs: 0 }), db: rw });
+    app = buildApp({ checkDb: async () => ({ status: 'up', latencyMs: 0 }), serviceToken: TEST_SERVICE_TOKEN, db: rw });
   });
   afterAll(async () => {
     await app.close();
@@ -20,8 +21,8 @@ describe('niche and channel API (nuoikenh#84)', () => {
     await db.drop();
   });
 
-  const postNiche = (body: unknown) => app.inject({ method: 'POST', url: '/niches', payload: body as object });
-  const patch = (id: string, body: unknown) => app.inject({ method: 'PATCH', url: `/channels/${id}`, payload: body as object });
+  const postNiche = (body: unknown) => app.inject({ headers: asOwner(), method: 'POST', url: '/niches', payload: body as object });
+  const patch = (id: string, body: unknown) => app.inject({ headers: asOwner(), method: 'PATCH', url: `/channels/${id}`, payload: body as object });
   const newNiche = async () => (await postNiche({ name: `niche ${randomUUID()}` })).json<{ id: string }>().id;
   const channel = async () => {
     const nicheId = await newNiche();
@@ -60,7 +61,7 @@ describe('niche and channel API (nuoikenh#84)', () => {
 
     it('has no delete route', async () => {
       const id = await newNiche();
-      expect((await app.inject({ method: 'DELETE', url: `/niches/${id}` })).statusCode).toBe(404);
+      expect((await app.inject({ headers: asOwner(), method: 'DELETE', url: `/niches/${id}` })).statusCode).toBe(404);
     });
   });
 

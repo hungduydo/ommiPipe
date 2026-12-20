@@ -20,6 +20,8 @@ Design (TL): `10-architecture/` in the PO repository: `architecture.md`, `tech-s
 
 ```bash
 pnpm i
+# Once: the api's service token (ADR-021). The api refuses to start without it; there is no default.
+echo "API_SERVICE_TOKEN=$(openssl rand -base64 48 | tr -d '\n')" >> .env
 docker compose up            # or: docker compose up -d --wait
 ```
 
@@ -37,11 +39,11 @@ Stop with `docker compose down` (add `-v` to delete the local data volumes).
 
 | Service | Port on 127.0.0.1 | What it is | Health check |
 |---|---|---|---|
-| `api` | 3300 | Fastify; `POST /niches` and `PATCH /channels/:id` (channel settings), `GET /oauth/<facebook\|threads>/start` and `/callback` (connect a Page or Threads account; needs the Meta app ids, see `.env.example`), `GET /healthz`; review endpoints come with #63 | `/healthz`: 200 with the DB up, 503 with it down |
+| `api` | 3300 | Fastify, default deny: every route but `GET /healthz` and the OAuth callbacks needs `Authorization: Bearer $API_SERVICE_TOKEN` and an `X-Actor` (ADR-021); the owner calls it through Directus at `/nuoikenh/api/...`. Routes: `POST /niches` and `PATCH /channels/:id` (channel settings), `GET /oauth/<facebook\|threads>/start` and `/callback` (connect a Page or Threads account; needs the Meta app ids, see `.env.example`), `GET /healthz`; review endpoints come with #63 | `/healthz`: 200 with the DB up, 503 with it down |
 | `migrate` | — | One-shot, as the database owner: applies pending migrations and sets the `app_rw` and `connector_rw` passwords from `APP_DB_PASSWORD` and `CONNECTOR_DB_PASSWORD`, then exits; `api` and `worker` start after it succeeds and log in as `app_rw` (the worker's token jobs as `connector_rw`) | exit code 0 |
 | `worker` | — | pg-boss jobs: the `system.cron_check` sample (every minute), the retention jobs (`retention.audit`, daily), `publish.reconcile` (looks for an uncertain post at +2, +10 and +60 min, `RECONCILE_DELAYS_SECONDS`) and the token jobs (`tokens.check` and `tokens.refresh`, daily, when `TOKEN_KEK` and `CONNECTOR_DATABASE_URL` are set) | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
 | `postgres` | 5432 | PostgreSQL 16 + pgvector 0.8.7 | `pg_isready` |
-| `directus` | 8055 | Directus 11 on the same database; starts after `migrate` | `/server/health` |
+| `directus` | 8055 | Directus 11 on the same database; starts after `migrate`. The `nuoikenh-api` endpoint extension (`ops/directus/extensions/`) passes a signed-in admin's calls to the api with the service token and their user id | `/server/health` |
 | `directus-setup` | — | One-shot: sets how Directus shows and edits niches and channels (`ops/directus/setup-collections.mjs`, metadata only), then exits | exit code 0 |
 | `crawl4ai` | 11235 | Crawl4AI 0.9.6, fetches source pages | `/health` |
 | `minio` | 9000 (API), 9001 (console) | S3 API standing in for Cloudflare R2 | `mc ready local` |

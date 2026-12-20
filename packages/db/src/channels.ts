@@ -50,11 +50,26 @@ export class UnknownNicheError extends Error {
 
 const pgError = (error: unknown) => (error ?? {}) as { code?: string; constraint?: string };
 
-export async function createNiche(db: SqlClient, input: { name: string }): Promise<Niche> {
+/**
+ * Who made a change through the api (nuoikenh#87, ADR-021): the owner's Directus user id, taken from
+ * `X-Actor` only after the service token was checked. Every api write records it in `audit_log`, in
+ * the same statement as the change.
+ */
+export interface Actor {
+  kind: 'owner';
+  id: string;
+}
+
+export async function createNiche(db: SqlClient, input: { name: string }, actor: Actor): Promise<Niche> {
   try {
     const { rows } = await db.query<Niche>(
-      `insert into niches (name) values ($1) returning id, name, opened_at as "openedAt"`,
-      [input.name],
+      `with niche as (insert into niches (name) values ($1) returning id, name, opened_at),
+       audit as (
+         insert into audit_log (actor_kind, actor, action, subject_type, subject_id, details)
+         select 'owner', $2, 'niche.create', 'niche', id::text, jsonb_build_object('name', name) from niche
+       )
+       select id, name, opened_at as "openedAt" from niche`,
+      [input.name, actor.id],
     );
     return rows[0]!;
   } catch (error) {
@@ -86,8 +101,13 @@ const PATCH_COLUMNS = [
  * Changes only this channel's settings, in one statement. Returns undefined for an unknown channel;
  * throws `UnknownNicheError` for an unknown niche. Nothing is written in either case.
  */
-export async function updateChannelSettings(db: SqlClient, id: string, patch: ChannelSettingsPatch): Promise<ChannelSettings | undefined> {
-  const values: unknown[] = [id];
+export async function updateChannelSettings(
+  db: SqlClient,
+  id: string,
+  patch: ChannelSettingsPatch,
+  actor: Actor,
+): Promise<ChannelSettings | undefined> {
+  const values: unknown[] = [id, actor.id, JSON.stringify(patch)];
   const sets: string[] = [];
   for (const [column, read, cast] of PATCH_COLUMNS) {
     const value = read(patch);
@@ -98,7 +118,12 @@ export async function updateChannelSettings(db: SqlClient, id: string, patch: Ch
   if (sets.length === 0) return getChannel(db, id);
   try {
     const { rows } = await db.query<ChannelSettings>(
-      `update channels set ${sets.join(', ')} where id = $1 returning ${CHANNEL_COLUMNS}`,
+      `with changed as (update channels set ${sets.join(', ')} where id = $1 returning *),
+       audit as (
+         insert into audit_log (actor_kind, actor, action, subject_type, subject_id, channel_id, details)
+         select 'owner', $2, 'channel.settings', 'channel', id::text, id, $3::jsonb from changed
+       )
+       select ${CHANNEL_COLUMNS} from changed`,
       values,
     );
     return rows[0];
@@ -165,4 +190,20 @@ export async function useOAuthState(db: SqlClient, input: { nonce: string; platf
 export async function isKnownTimezone(db: SqlClient, timezone: string): Promise<boolean> {
   const { rows } = await db.query(`select 1 from pg_timezone_names where name = $1`, [timezone]);
   return rows.length > 0;
+}
+
+/**
+ * Records a connected account (nuoikenh#86, #87): one audit row per channel, naming the actor who
+ * started the connect flow (carried in the signed OAuth state).
+ */
+export async function recordChannelConnected(
+  db: SqlClient,
+  input: { channelId: string; platform: string; created: boolean },
+  actor: Actor,
+): Promise<void> {
+  await db.query(
+    `insert into audit_log (actor_kind, actor, action, subject_type, subject_id, channel_id, details)
+     values ('owner', $1, 'channel.connect', 'channel', $2::text, $2::uuid, jsonb_build_object('platform', $3::text, 'created', $4::boolean))`,
+    [actor.id, input.channelId, input.platform, input.created],
+  );
 }

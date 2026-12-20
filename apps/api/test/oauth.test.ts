@@ -3,26 +3,27 @@ import { describe, expect, it } from 'vitest';
 import { redactUrl } from '../src/app.js';
 import { loadApiEnv } from '../src/env.js';
 import { createState, stateKeyFrom, STATE_TTL_SECONDS, verifyState } from '../src/oauth/state.js';
+import { OWNER_ID, TEST_SERVICE_TOKEN } from './support.js';
 
-const DATABASE_URL = 'postgres://app_rw:x@localhost:5432/nuoikenh';
+const BASE = { DATABASE_URL: 'postgres://app_rw:x@localhost:5432/nuoikenh', API_SERVICE_TOKEN: TEST_SERVICE_TOKEN };
 const KEK = randomBytes(32).toString('base64');
 
 describe('api env for OAuth (nuoikenh#86)', () => {
   it('refuses production without TOKEN_KEK, and allows it elsewhere', () => {
-    expect(() => loadApiEnv({ DATABASE_URL, NODE_ENV: 'production' })).toThrow(/TOKEN_KEK: is required in production/);
-    expect(loadApiEnv({ DATABASE_URL, NODE_ENV: 'production', TOKEN_KEK: KEK }).TOKEN_KEK).toBe(KEK);
-    expect(loadApiEnv({ DATABASE_URL }).TOKEN_KEK).toBeUndefined();
+    expect(() => loadApiEnv({ ...BASE, NODE_ENV: 'production' })).toThrow(/TOKEN_KEK: is required in production/);
+    expect(loadApiEnv({ ...BASE, NODE_ENV: 'production', TOKEN_KEK: KEK }).TOKEN_KEK).toBe(KEK);
+    expect(loadApiEnv({ ...BASE }).TOKEN_KEK).toBeUndefined();
   });
 
   it('needs an app secret with an app id, and a redirect base with any app', () => {
-    expect(() => loadApiEnv({ DATABASE_URL, META_APP_ID: '1' })).toThrow(/META_APP_SECRET: is required when META_APP_ID is set/);
-    expect(() => loadApiEnv({ DATABASE_URL, THREADS_APP_SECRET: 's', THREADS_APP_ID: '' })).toThrow(/THREADS_APP_ID/);
-    expect(() => loadApiEnv({ DATABASE_URL, META_APP_ID: '1', META_APP_SECRET: 's' })).toThrow(/OAUTH_REDIRECT_BASE/);
-    expect(loadApiEnv({ DATABASE_URL, META_APP_ID: '1', META_APP_SECRET: 's', OAUTH_REDIRECT_BASE: 'https://api.example.com' })).toMatchObject({
+    expect(() => loadApiEnv({ ...BASE, META_APP_ID: '1' })).toThrow(/META_APP_SECRET: is required when META_APP_ID is set/);
+    expect(() => loadApiEnv({ ...BASE, THREADS_APP_SECRET: 's', THREADS_APP_ID: '' })).toThrow(/THREADS_APP_ID/);
+    expect(() => loadApiEnv({ ...BASE, META_APP_ID: '1', META_APP_SECRET: 's' })).toThrow(/OAUTH_REDIRECT_BASE/);
+    expect(loadApiEnv({ ...BASE, META_APP_ID: '1', META_APP_SECRET: 's', OAUTH_REDIRECT_BASE: 'https://api.example.com' })).toMatchObject({
       META_GRAPH_VERSION: 'v23.0',
       THREADS_API_VERSION: 'v1.0',
     });
-    expect(() => loadApiEnv({ DATABASE_URL, META_GRAPH_VERSION: '23' })).toThrow(/META_GRAPH_VERSION/);
+    expect(() => loadApiEnv({ ...BASE, META_GRAPH_VERSION: '23' })).toThrow(/META_GRAPH_VERSION/);
   });
 });
 
@@ -36,7 +37,7 @@ describe('redactUrl', () => {
 describe('OAuth state', () => {
   const key = stateKeyFrom(randomBytes(32));
   const now = new Date('2026-12-18T12:00:00Z');
-  const input = { platform: 'facebook' as const, nicheId: '0b9d4c2e-6a35-4c1e-9d4e-2f7d8a1b3c5d', timezone: 'UTC' };
+  const input = { platform: 'facebook' as const, nicheId: '0b9d4c2e-6a35-4c1e-9d4e-2f7d8a1b3c5d', timezone: 'UTC', actorId: OWNER_ID };
 
   it('round-trips with a fresh nonce each time', () => {
     const a = verifyState(key, createState(key, input, now), 'facebook', now);

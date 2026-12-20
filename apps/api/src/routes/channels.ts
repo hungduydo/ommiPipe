@@ -7,6 +7,7 @@ import {
 } from '@nuoikenh/db';
 import { channelSettingsPatchSchema, nicheCreateSchema } from '@nuoikenh/domain';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { actorOf } from '../auth.js';
 import { z } from 'zod';
 
 /**
@@ -34,7 +35,7 @@ export function registerChannelRoutes(app: FastifyInstance, db: SqlClient) {
     const body = nicheCreateSchema.safeParse(request.body ?? {});
     if (!body.success) return invalid(reply, body.error);
     try {
-      return reply.code(201).send(await createNiche(db, body.data));
+      return reply.code(201).send(await createNiche(db, body.data, actorOf(request)));
     } catch (error) {
       if (error instanceof DuplicateNicheError) {
         return reply.code(409).send({ error: 'niche_exists', message: error.message } satisfies ErrorBody);
@@ -51,7 +52,7 @@ export function registerChannelRoutes(app: FastifyInstance, db: SqlClient) {
     const body = channelSettingsPatchSchema.safeParse(request.body ?? {});
     if (!body.success) return invalid(reply, body.error);
     try {
-      const channel = await updateChannelSettings(db, params.data.id, body.data);
+      const channel = await updateChannelSettings(db, params.data.id, body.data, actorOf(request));
       if (!channel) return reply.code(404).send({ error: 'channel_not_found', message: 'no such channel' } satisfies ErrorBody);
       return channel;
     } catch (error) {
