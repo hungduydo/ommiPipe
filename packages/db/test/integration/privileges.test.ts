@@ -55,6 +55,9 @@ const SLICE_A2_TABLES = [
   'publication_events', // nuoikenh#82
 ];
 
+/** nuoikenh#84: written only by the SECURITY DEFINER triggers on `channels`; `app` only reads them. */
+const READ_ONLY_TABLES = ['channel_niche_periods', 'channel_status_periods'];
+
 describe('the app role', () => {
   let db: TestDatabase;
   beforeAll(async () => {
@@ -139,6 +142,30 @@ describe('the app role', () => {
     await expect(asApp(`update ${table} set id = id`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });
+  });
+
+  it.each(READ_ONLY_TABLES)('only reads %s (nuoikenh#84)', async (table) => {
+    const { rows } = await db.pool.query<{ privilege: string }>(
+      `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = $1 order by 1`,
+      [table],
+    );
+    expect(rows.map((r) => r.privilege)).toEqual(['SELECT']);
+    const columns = await db.pool.query(`select 1 from information_schema.column_privileges where grantee = 'app' and table_name = $1 and privilege_type <> 'SELECT'`, [table]);
+    expect(columns.rowCount).toBe(0);
+  });
+
+  it('every SECURITY DEFINER function pins search_path with pg_temp last, so a caller temp table cannot shadow a table (TL on nuoikenh#84)', async () => {
+    const { rows } = await db.pool.query<{ name: string; config: string[] | null }>(
+      `select proname as name, proconfig as config from pg_proc where pronamespace = 'public'::regnamespace and prosecdef order by 1`,
+    );
+    expect(rows.length).toBeGreaterThanOrEqual(5);
+    for (const { name, config } of rows) {
+      const path = (config ?? []).find((c) => c.startsWith('search_path='));
+      expect(path, name).toBeDefined();
+      const entries = path!.slice('search_path='.length).split(',').map((e) => e.trim().replace(/^"|"$/g, ''));
+      expect(entries.at(-1), `${name}: ${path}`).toBe('pg_temp');
+      expect(entries[0], `${name}: ${path}`).toBe('pg_catalog');
+    }
   });
 
   it('owns nothing, so it cannot drop or change any object', async () => {

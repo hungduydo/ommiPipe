@@ -8,6 +8,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0007_channel_periods` with `channel_niche_periods` and `channel_status_periods`
+  (design #61 §2). Triggers on `channels` open the first niche and status period when a channel is inserted, and a
+  niche or status change closes the open row and opens the next in the same statement, so the api and Directus
+  keep the same history. Niche days are in the channel's timezone. The triggers are `SECURITY DEFINER`, with `pg_temp` last in
+  `search_path` and the tables schema-qualified, so a caller's temp table can't catch their rows, and are the
+  only writers: `app` only reads the periods. Both tables are append-only for every role: closing the open
+  period once is the only update, anything else and any delete get `42501`. An unknown timezone
+  is now refused (`22023`). `src/channels.ts` has `createNiche`, `getChannel`, `updateChannelSettings` and
+  `listNichePeriods`. (nuoikenh#84)
+- `packages/domain`: `channelSettingsPatchSchema`, `nicheCreateSchema` and `SUPPORTED_LANGUAGES` (`['en']`).
+  (nuoikenh#84)
+- `apps/api`: `POST /niches` (201; 409 for a name that differs only in case; 422 for an empty one) and
+  `PATCH /channels/:id` (niche, language, timezone, posting plan; 422 with the issues and nothing written for an
+  invalid body or an unknown niche, 404 for an unknown channel). Integration tests on Testcontainers.
+  (nuoikenh#84)
+- `ops/directus/setup-collections.mjs` and the one-shot `directus-setup` service: the owner's Directus views of
+  niches and channels (niche as a dropdown, English only, read-only platform, account, status and review mode).
+  Directus now starts after `migrate`. (nuoikenh#84)
 - `packages/db`: migration `0006_policy_value_check` adds `policy_value_ok()`, and `set_policy` now refuses a value
   the app would refuse, with `22023` naming the key: a cosine outside 0–1, days that are not a whole number from 1
   to 730, months that are not a whole number from 1 to 120, `retention.audit_months` under 24 (NFR row 11), JSON or SQL null, any other JSON type, and any
