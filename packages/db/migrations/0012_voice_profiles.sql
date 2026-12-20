@@ -93,8 +93,11 @@ CREATE TRIGGER voice_profile_decisions_no_truncate BEFORE TRUNCATE ON voice_prof
 -- UPDATE on status or the approval columns, so a direct update cannot skip the lock or the decision row
 -- (the pattern of set_review_mode). search_path pins pg_catalog first and pg_temp last, and every table is
 -- schema-qualified, so a temp table on the caller's session cannot stand in for ours (#84). The app runs
--- the full zod check first (approveVoiceProfile in src/voice.ts), so a profile that fails it changes nothing.
-CREATE FUNCTION approve_voice_profile(p_profile_id uuid, p_actor uuid)
+-- the full zod check first (approveVoiceProfile in src/voice.ts), so a profile that fails it changes nothing,
+-- and passes the content it checked as p_expected. Under the lock the row is read FOR UPDATE: if the draft
+-- changed after the check, the approval fails with 40001 ("check it again") and nothing changes, so the
+-- approved content is always the content that passed the check (TL bounce on #92).
+CREATE FUNCTION approve_voice_profile(p_profile_id uuid, p_actor uuid, p_expected jsonb)
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -104,15 +107,19 @@ DECLARE
   v_channel uuid;
   v_status text;
   v_version integer;
+  v_profile jsonb;
 BEGIN
   SELECT channel_id INTO v_channel FROM public.voice_profiles WHERE id = p_profile_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'approve_voice_profile: no voice profile %', p_profile_id USING ERRCODE = 'no_data_found';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('voice_profile:' || v_channel::text));
-  SELECT status, version INTO v_status, v_version FROM public.voice_profiles WHERE id = p_profile_id;
+  SELECT status, version, profile INTO v_status, v_version, v_profile FROM public.voice_profiles WHERE id = p_profile_id FOR UPDATE;
   IF v_status <> 'draft' THEN
     RAISE EXCEPTION 'approve_voice_profile: version % is %, not a draft', v_version, v_status USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF v_profile IS DISTINCT FROM p_expected THEN
+    RAISE EXCEPTION 'approve_voice_profile: the draft changed since it was checked; check it again' USING ERRCODE = 'serialization_failure';
   END IF;
   UPDATE public.voice_profiles SET status = 'superseded' WHERE channel_id = v_channel AND status = 'approved';
   UPDATE public.voice_profiles SET status = 'approved', approved_by = p_actor, approved_at = now() WHERE id = p_profile_id;
@@ -121,9 +128,9 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION approve_voice_profile(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION approve_voice_profile(uuid, uuid, jsonb) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION approve_voice_profile(uuid, uuid) TO app;
+GRANT EXECUTE ON FUNCTION approve_voice_profile(uuid, uuid, jsonb) TO app;
 --> statement-breakpoint
 -- `app` reads and inserts both tables, and may change a profile's content (drafts only, by the trigger).
 -- Status and approval change only through approve_voice_profile(); no delete or truncate on either table.

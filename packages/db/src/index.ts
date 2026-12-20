@@ -93,6 +93,7 @@ export {
   requestVoiceChanges,
   saveVoiceDraft,
   seedVoiceExample,
+  VoiceProfileChangedError,
   VoiceProfileInvalidError,
   VoiceProfileNotDraftError,
   VoiceProfileNotFoundError,

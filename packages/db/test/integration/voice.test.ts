@@ -9,6 +9,8 @@ import {
   saveVoiceDraft,
   seedVoiceExample,
   setPolicy,
+  type SqlClient,
+  VoiceProfileChangedError,
   VoiceProfileInvalidError,
   VoiceProfileNotDraftError,
 } from '../../src/index.js';
@@ -90,8 +92,8 @@ describe('voice profiles (nuoikenh#92)', () => {
       const second = await app.connect();
       try {
         await first.query('begin');
-        await first.query('select approve_voice_profile($1, $2)', [draft.id, OWNER]);
-        const waiting = second.query('select approve_voice_profile($1, $2)', [draft.id, OWNER]).then(
+        await first.query('select approve_voice_profile($1, $2, $3::jsonb)', [draft.id, OWNER, JSON.stringify(draft.profile)]);
+        const waiting = second.query('select approve_voice_profile($1, $2, $3::jsonb)', [draft.id, OWNER, JSON.stringify(draft.profile)]).then(
           () => 'approved',
           (e: { code?: string }) => e.code,
         );
@@ -112,10 +114,10 @@ describe('voice profiles (nuoikenh#92)', () => {
       const v1 = await approveNew(c);
       const v2 = await approveNew(c);
       for (const id of [v1.id, v2.id]) {
-        await expect(app.query('select approve_voice_profile($1, $2)', [id, OWNER])).rejects.toMatchObject({ code: '22023' });
+        await expect(app.query(`select approve_voice_profile($1, $2, '{}'::jsonb)`, [id, OWNER])).rejects.toMatchObject({ code: '22023' });
       }
       expect((await profiles(c)).map((p) => p.status)).toEqual(['superseded', 'approved']);
-      await expect(app.query('select approve_voice_profile($1, $2)', [randomUUID(), OWNER])).rejects.toMatchObject({ code: 'P0002' });
+      await expect(app.query(`select approve_voice_profile($1, $2, '{}'::jsonb)`, [randomUUID(), OWNER])).rejects.toMatchObject({ code: 'P0002' });
     });
 
     it('a second draft or a second approved row is refused by the partial unique indexes, for the owner too', async () => {
@@ -138,6 +140,63 @@ describe('voice profiles (nuoikenh#92)', () => {
       const b = await saveVoiceDraft(app, { channelId: c, profile: { speaker: 'second try' }, actor: OWNER });
       expect(b).toMatchObject({ id: a.id, version: 2, status: 'draft', profile: { speaker: 'second try' } });
       expect((await getApprovedVoiceProfile(app, c))?.version).toBe(1);
+    });
+  });
+
+  describe('TL bounce 1: the approved content is the content that passed the check', () => {
+    // The worked example without its speaker: a draft may save it, but it cannot be approved.
+    const noSpeaker: Record<string, unknown> = { ...VOICE_PROFILE_EXAMPLE };
+    delete noSpeaker.speaker;
+
+    it('approving with content checked before a later save fails with 40001; nothing is approved and no decision is written', async () => {
+      const c = await channel();
+      const checked = await saveVoiceDraft(app, { channelId: c, profile: VOICE_PROFILE_EXAMPLE, actor: OWNER });
+      await saveVoiceDraft(app, { channelId: c, profile: noSpeaker, actor: OWNER });
+      await expect(
+        app.query('select approve_voice_profile($1, $2, $3::jsonb)', [checked.id, OWNER, JSON.stringify(checked.profile)]),
+      ).rejects.toMatchObject({ code: '40001' });
+      expect(await profiles(c)).toEqual([{ version: 1, status: 'draft', approved_by: null }]);
+      expect(await decisions(c)).toEqual([]);
+    });
+
+    it('approveVoiceProfile: a save landing between the check and the approval gives VoiceProfileChangedError, and the next try checks the new content', async () => {
+      const c = await channel();
+      const draft = await saveVoiceDraft(app, { channelId: c, profile: VOICE_PROFILE_EXAMPLE, actor: OWNER });
+      // Runs the other editor's save just before the approval statement, after the wrapper read and checked the draft.
+      const racing: SqlClient = {
+        query: (async (text: string, params?: unknown[]) => {
+          if (text.includes('approve_voice_profile')) await saveVoiceDraft(app, { channelId: c, profile: noSpeaker, actor: OWNER });
+          return app.query(text, params);
+        }) as SqlClient['query'],
+      };
+      await expect(approveVoiceProfile(racing, { profileId: draft.id, actor: OWNER })).rejects.toBeInstanceOf(VoiceProfileChangedError);
+      expect(await profiles(c)).toEqual([{ version: 1, status: 'draft', approved_by: null }]);
+      expect(await decisions(c)).toEqual([]);
+      await expect(approveVoiceProfile(app, { profileId: draft.id, actor: OWNER })).rejects.toBeInstanceOf(VoiceProfileInvalidError);
+      expect(await decisions(c)).toEqual([]);
+    });
+
+    it('a save still in progress makes the approval wait on the row, then fail with 40001', async () => {
+      const c = await channel();
+      const draft = await saveVoiceDraft(app, { channelId: c, profile: VOICE_PROFILE_EXAMPLE, actor: OWNER });
+      const editor = await app.connect();
+      try {
+        await editor.query('begin');
+        await saveVoiceDraft(editor, { channelId: c, profile: noSpeaker, actor: OWNER });
+        const approving = app
+          .query('select approve_voice_profile($1, $2, $3::jsonb)', [draft.id, OWNER, JSON.stringify(draft.profile)])
+          .then(
+            () => 'approved',
+            (e: { code?: string }) => e.code,
+          );
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await editor.query('commit');
+        expect(await approving).toBe('40001');
+      } finally {
+        editor.release();
+      }
+      expect(await profiles(c)).toEqual([{ version: 1, status: 'draft', approved_by: null }]);
+      expect(await decisions(c)).toEqual([]);
     });
   });
 
@@ -181,7 +240,7 @@ describe('voice profiles (nuoikenh#92)', () => {
         await client.query(`create temp table voice_profiles (id uuid, channel_id uuid, version int, status text)`);
         await client.query(`insert into voice_profiles values ($1, $2, 1, 'approved')`, [draft.id, c]);
         await client.query(`create temp table voice_profile_decisions (channel_id uuid, profile_id uuid, decision text, decided_by uuid)`);
-        await expect(client.query('select approve_voice_profile($1, $2) as version', [draft.id, OWNER])).resolves.toMatchObject({ rows: [{ version: 1 }] });
+        await expect(client.query('select approve_voice_profile($1, $2, $3::jsonb) as version', [draft.id, OWNER, JSON.stringify(draft.profile)])).resolves.toMatchObject({ rows: [{ version: 1 }] });
         expect((await client.query(`select count(*)::int as n from pg_temp.voice_profile_decisions`)).rows[0].n).toBe(0);
       } finally {
         client.release(true);

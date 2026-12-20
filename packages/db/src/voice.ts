@@ -31,6 +31,14 @@ export class VoiceProfileNotFoundError extends Error {
   }
 }
 
+/** The draft changed between the zod check and the approval (40001): nothing was approved; check it again. */
+export class VoiceProfileChangedError extends Error {
+  constructor(public readonly id: string) {
+    super(`voice profile ${id} changed since it was checked; check it again`);
+    this.name = 'VoiceProfileChangedError';
+  }
+}
+
 /** Approve or request changes on a version that is no longer a draft. */
 export class VoiceProfileNotDraftError extends Error {
   constructor(message: string) {
@@ -79,9 +87,15 @@ export async function approveVoiceProfile(db: SqlClient, input: { profileId: str
   const parsed = voiceProfileSchema.safeParse(row.profile);
   if (!parsed.success) throw new VoiceProfileInvalidError(voiceProfileIssues(parsed.error));
   try {
-    const result = await db.query<{ version: number }>('select approve_voice_profile($1, $2) as version', [input.profileId, input.actor]);
+    // The exact content that passed the check: the database refuses if the draft changed since (40001).
+    const result = await db.query<{ version: number }>('select approve_voice_profile($1, $2, $3::jsonb) as version', [
+      input.profileId,
+      input.actor,
+      JSON.stringify(row.profile),
+    ]);
     return result.rows[0]!.version;
   } catch (error) {
+    if (codeOf(error) === '40001') throw new VoiceProfileChangedError(input.profileId);
     if (codeOf(error) === '22023') throw new VoiceProfileNotDraftError((error as Error).message);
     throw error;
   }

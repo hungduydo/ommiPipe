@@ -25,7 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - at most one approved and one draft version per channel;
   - only a draft's content can change, and the status moves draft → approved → superseded, for every role;
   - approval only through `approve_voice_profile()`, which supersedes the old version, approves the draft and
-    records the decision in one transaction, under a per-channel lock;
+    records the decision in one transaction, under a per-channel lock; it takes the content that passed the zod
+    check and refuses with `40001` if the draft changed since (`VoiceProfileChangedError`);
   - `draft_revisions.voice_profile_id` must name a profile of the same channel;
   - the `ai_ism.en` policy key, seeded with the BA's English editing list; `policy_value_ok()` (#80) gains the
     `ai_ism_list` schema with the zod rules, so `set_policy` refuses a bad list in the database too.
