@@ -11,6 +11,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- Engine refactor A (card #53, slice nuoikenh#95). No behaviour change: all golden frames are unchanged.
+  - No module-level state: `createSceneContext(spec)` builds a `SceneContext` per `CanvasScene` instance (resolved spec, drawing cursor, pose caches, far-limb shade), passed as the first argument. Two scenes in one page no longer overwrite each other.
+  - `src/canvas/core/` (vector math, easing and the spring, rng, IK, poses and sampling), `scene/` (spec types, defaults, constants, validation, context, timeline) and `rig/` (skeleton, constraints and contact solve, per-frame pose). They import no React, Remotion or canvas code.
+  - `CanvasScene.tsx` keeps the drawing, the component and library loading (card B, nuoikenh#96), and still exports every name it exported before.
+  - `npm run test:golden:docker` also renders two scenes in one page (`tests/compositions`, not in `Root.tsx`) and requires each half to equal that scene alone. `tools/test_engine_layout.py` (in `test:tools`) checks the module rules.
 - Golden frames updated because they are now rendered in the pinned Linux image instead of on macOS arm64, and with the vendored font. All nine references come from `npm run golden:update:docker`. (nuoikenh#52)
 - Be Vietnam Pro (600, 800) is served from `public/fonts/be-vietnam-pro/` (google/fonts at `beb9d30`, SIL OFL 1.1 with `OFL.txt`) instead of `@remotion/google-fonts`, so a render needs no network. Same typeface; glyph spacing moves by a pixel or two against the Google subsets. `@remotion/google-fonts` is removed. (nuoikenh#52)
 
