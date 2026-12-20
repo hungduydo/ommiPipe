@@ -199,7 +199,11 @@ describe('channel tokens (nuoikenh#86)', () => {
       const statuses = ['approved', 'scheduled', 'published', 'awaiting_review'];
       for (const [i, status] of statuses.entries()) {
         await db.pool.query(
-          `insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status) values ($1, $2, 'post', now() + make_interval(hours => $3), $4)`,
+          // Every draft sits in a schedule slot (channel_drafts_slot_fk, nuoikenh#85).
+          `with s as (insert into schedule_slots (channel_id, kind, slot_at, local_day)
+                      values ($1::uuid, 'post', now() + make_interval(hours => $3::int), current_date) returning slot_at)
+           insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status)
+           select $1::uuid, $2::uuid, 'post', s.slot_at, $4::draft_status from s`,
           [channelId, ccv.rows[0]!.id, i + 1, status],
         );
       }
