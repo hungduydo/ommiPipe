@@ -41,8 +41,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     `review_first`, moves unapproved scheduled drafts back to `awaiting_review`. 22023 if nothing changes.
   `setReviewMode()` also cancels those drafts' pending `publish.dispatch` jobs in the same transaction.
   (nuoikenh#94)
-- `apps/api`: `POST /channels/:id/review-mode` `{mode, reason}`. The reason is required (422), the owner comes
-  from `X-Actor`, and the same mode → 409 `mode_unchanged`. (nuoikenh#94)
+- `apps/api`: `POST /channels/:id/review-mode` `{mode, reason}`, behind the service token (ADR-021): without a valid
+  token it is a 401 and nothing changes, even with an `X-Actor`. The reason is required (422), the owner is the
+  `X-Actor` the auth hook accepted (`actorOf`), and the same mode → 409 `mode_unchanged`. (nuoikenh#94)
 - `packages/db`: migration `0012_voice_profiles` with `voice_profiles` and the append-only
   `voice_profile_decisions` (design #19 §2):
   - at most one approved and one draft version per channel;

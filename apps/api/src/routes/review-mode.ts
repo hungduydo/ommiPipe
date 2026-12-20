@@ -1,17 +1,19 @@
 import { ChannelNotFoundError, ReviewModeUnchangedError, setReviewMode, type TransactionalDb } from '@nuoikenh/db';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { actorOf } from '../auth.js';
 
 /**
  * The owner's review-mode switch (nuoikenh#94, design #63 §5, ADR-017): `POST /channels/:id/review-mode`
  * `{mode, reason}`. The reason is required. The switch, its `channel_mode_changes` row, the pull-back of
  * unapproved scheduled drafts and the cancel of their dispatch jobs happen in one transaction.
  *
- * The owner's id comes from `X-Actor`, with the same codes as nuoikenh#87's auth hook. Until #87 merges,
- * this route has no service token; after it, `actorOf(request)` replaces `ownerOf` below.
+ * The route sits behind nuoikenh#87's service token (ADR-021): the auth hook refuses a call without a valid
+ * token (401) before the route runs, then reads `X-Actor` (400 if missing or not a uuid). The owner is
+ * `actorOf(request)`, as on every protected route (PO condition on #94).
  */
 export interface ReviewModeErrorBody {
-  error: 'invalid_request' | 'channel_not_found' | 'mode_unchanged' | 'actor_required' | 'invalid_actor';
+  error: 'invalid_request' | 'channel_not_found' | 'mode_unchanged';
   message: string;
   issues?: Array<{ path: string; message: string }>;
 }
@@ -21,16 +23,12 @@ const reviewModeBody = z.strictObject({
   reason: z.string().trim().min(1, 'a reason is required').max(500),
 });
 const params = z.object({ id: z.uuid() });
-const actorHeader = z.uuid();
 
 const send = (reply: FastifyReply, code: number, body: ReviewModeErrorBody) => reply.code(code).send(body);
 
 export function registerReviewModeRoutes(app: FastifyInstance, db: TransactionalDb) {
   app.post('/channels/:id/review-mode', async (request, reply) => {
-    const actor = request.headers['x-actor'];
-    if (actor === undefined) return send(reply, 400, { error: 'actor_required', message: 'X-Actor is required' });
-    const ownerId = actorHeader.safeParse(actor);
-    if (!ownerId.success) return send(reply, 400, { error: 'invalid_actor', message: 'X-Actor must be a user id' });
+    const owner = actorOf(request);
     const channel = params.safeParse(request.params);
     if (!channel.success) return send(reply, 404, { error: 'channel_not_found', message: 'no such channel' });
     const body = reviewModeBody.safeParse(request.body ?? {});
@@ -45,7 +43,7 @@ export function registerReviewModeRoutes(app: FastifyInstance, db: Transactional
       const result = await setReviewMode(db, {
         channelId: channel.data.id,
         mode: body.data.mode,
-        actor: { kind: 'owner', id: ownerId.data.toLowerCase() },
+        actor: { kind: 'owner', id: owner.id.toLowerCase() },
         reason: body.data.reason,
       });
       return {
