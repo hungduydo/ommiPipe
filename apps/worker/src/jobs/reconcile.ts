@@ -48,7 +48,10 @@ export interface ReconcileDeps {
   pool: Connectable & SqlClient;
   lookup: PlatformLookup;
   log: Log;
-  /** Reports a case a human must see (Sentry in the worker). */
+  /**
+   * Reports a case a human must see: reportReconcileEscalation in the worker (nuoikenh#97). The context
+   * has `job` and, from registerReconcile, the pg-boss `jobId`.
+   */
   report(error: Error, context: Record<string, string>): void;
   delaysSeconds: readonly number[];
   now(): Date;
@@ -189,6 +192,7 @@ export async function registerReconcile(boss: PgBoss, deps: ReconcileDeps): Prom
   await boss.createQueue(RECONCILE_QUEUE, { policy: 'exclusive', retryLimit: 2, retryDelay: 30, retryBackoff: true });
   await boss.work<ReconcileJob>(RECONCILE_QUEUE, async ([job]) => {
     if (!job) return {};
-    return runReconcileStep(job.data, deps);
+    // The step does not know its pg-boss job id; the report names it (nuoikenh#97, AC1).
+    return runReconcileStep(job.data, { ...deps, report: (error, context) => deps.report(error, { ...context, jobId: job.id }) });
   });
 }
