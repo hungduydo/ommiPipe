@@ -1,7 +1,8 @@
 /**
  * Drizzle schema: the cross-cutting tables (nuoikenh#71, data-model.md §11), the shared library
  * (nuoikenh#73, data-model.md §3 and §10) and channels, core content and drafts (nuoikenh#74,
- * data-model.md §10.1) and the channel niche and status periods (nuoikenh#84). drizzle-kit
+ * data-model.md §10.1), the channel niche and status periods (nuoikenh#84) and the channel tokens
+ * (nuoikenh#86). drizzle-kit
  * generates the table DDL of each migration from this file; the roles, the view, the functions and
  * the seed rows are hand-written SQL at the end of the migration (see migrations/README.md).
  */
@@ -322,7 +323,7 @@ export const channels = pgTable(
     externalAccountId: text('external_account_id').notNull(),
     displayName: text('display_name').notNull(),
     language: text('language').notNull(),
-    /** IANA name, checked by the app (the database has no immutable test for it). */
+    /** IANA name; the channels_timezone_known trigger refuses a zone Postgres does not know (#84). */
     timezone: text('timezone').notNull(),
     reviewMode: reviewMode('review_mode').notNull().default('review_first'),
     postingPlan: jsonb('posting_plan')
@@ -339,6 +340,8 @@ export const channels = pgTable(
   },
   (t) => [
     unique('channels_platform_account_unique').on(t.platform, t.externalAccountId),
+    // Target of channel_tokens' (channel_id, platform) key, so a token row names its channel's platform (#86).
+    unique('channels_id_platform_unique').on(t.id, t.platform),
     notBlank('channels_external_account_id_not_blank', 'external_account_id'),
     notBlank('channels_display_name_not_blank', 'display_name'),
     isLanguageTag('channels_language_tag'),
@@ -784,4 +787,58 @@ export const channelStatusPeriods = pgTable(
     check('channel_status_periods_status_known', sql`status IN ('setup', 'active', 'paused', 'closed')`),
     check('channel_status_periods_order', sql`to_ts IS NULL OR to_ts >= from_ts`),
   ],
+);
+
+/**
+ * One platform token per channel, envelope-encrypted in Node (nuoikenh#86, design #61 §2 "Token keys
+ * and roles"). The token is encrypted with a fresh data key (AES-256-GCM) and the data key is wrapped
+ * with the KEK named by `key_id`; both use `channel_id || platform` as additional data, so an envelope
+ * copied onto another channel's row does not decrypt. `app` never selects the envelope columns; only
+ * `decrypt_token()` returns them, to the `connector` and `publisher` roles.
+ */
+export const channelTokens = pgTable(
+  'channel_tokens',
+  {
+    channelId: uuid('channel_id').primaryKey(),
+    platform: platform('platform').notNull(),
+    keyId: text('key_id').notNull(),
+    ciphertext: bytea('ciphertext').notNull(),
+    tokenIv: bytea('token_iv').notNull(),
+    tokenTag: bytea('token_tag').notNull(),
+    dekWrapped: bytea('dek_wrapped').notNull(),
+    dekIv: bytea('dek_iv').notNull(),
+    dekTag: bytea('dek_tag').notNull(),
+    scopes: text('scopes').array().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    refreshedAt: timestamp('refreshed_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Null until `tokens.check` has run; false shows "access missing" and holds dispatch. */
+    lastCheckOk: boolean('last_check_ok'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    lastCheckReason: text('last_check_reason'),
+  },
+  (t) => [
+    foreignKey({ name: 'channel_tokens_channel_platform_fk', columns: [t.channelId, t.platform], foreignColumns: [channels.id, channels.platform] }),
+    notBlank('channel_tokens_key_id_not_blank', 'key_id'),
+    check('channel_tokens_ciphertext_not_empty', sql`length(ciphertext) > 0`),
+    check('channel_tokens_iv_lengths', sql`length(token_iv) = 12 AND length(dek_iv) = 12`),
+    check('channel_tokens_tag_lengths', sql`length(token_tag) = 16 AND length(dek_tag) = 16`),
+    check('channel_tokens_dek_length', sql`length(dek_wrapped) = 32`),
+    check('channel_tokens_scopes_no_null', sql`array_position(scopes, NULL) IS NULL`),
+    check('channel_tokens_failed_check_has_reason', sql`(last_check_ok IS FALSE) = (last_check_reason IS NOT NULL)`),
+    check('channel_tokens_checked_together', sql`(last_check_ok IS NULL) = (last_checked_at IS NULL)`),
+  ],
+);
+
+/**
+ * OAuth `state` values already used (nuoikenh#86). The state is signed and expires after minutes; this
+ * table makes it single-use: the callback inserts the nonce first, so a replay hits the primary key.
+ */
+export const oauthStateUses = pgTable(
+  'oauth_state_uses',
+  {
+    nonce: text('nonce').primaryKey(),
+    platform: platform('platform').notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  () => [check('oauth_state_uses_nonce_format', sql`nonce ~ '^[A-Za-z0-9_-]{22,64}$'`)],
 );

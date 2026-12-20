@@ -119,3 +119,50 @@ export async function listNichePeriods(db: SqlClient, channelId: string): Promis
   );
   return rows;
 }
+
+/**
+ * The channel for a platform account that has just been connected (nuoikenh#86, design #61 §1). A
+ * new account becomes a channel in `setup` with the design defaults: English, `review_first`, 1 post
+ * a day and 3 Shorts a week. An account that is already a channel is returned as it is, unchanged
+ * (AC 2): connecting again never moves it to another niche or creates a second channel.
+ */
+export async function connectChannel(
+  db: SqlClient,
+  input: { platform: string; externalAccountId: string; displayName: string; nicheId: string; timezone: string },
+): Promise<{ channel: ChannelSettings; created: boolean }> {
+  try {
+    const inserted = await db.query<ChannelSettings>(
+      `insert into channels (niche_id, platform, external_account_id, display_name, language, timezone, status)
+       values ($1, $2, $3, $4, 'en', $5, 'setup')
+       on conflict (platform, external_account_id) do nothing
+       returning ${CHANNEL_COLUMNS}`,
+      [input.nicheId, input.platform, input.externalAccountId, input.displayName, input.timezone],
+    );
+    if (inserted.rows[0]) return { channel: inserted.rows[0], created: true };
+  } catch (error) {
+    if (pgError(error).code === '23503' && pgError(error).constraint === 'channels_niche_id_niches_id_fk') {
+      throw new UnknownNicheError(input.nicheId);
+    }
+    throw error;
+  }
+  const { rows } = await db.query<ChannelSettings>(
+    `select ${CHANNEL_COLUMNS} from channels where platform = $1 and external_account_id = $2`,
+    [input.platform, input.externalAccountId],
+  );
+  return { channel: rows[0]!, created: false };
+}
+
+/** Records a `state` nonce as used. False when it was used before: the callback is a replay. */
+export async function useOAuthState(db: SqlClient, input: { nonce: string; platform: string }): Promise<boolean> {
+  const { rows } = await db.query(
+    `insert into oauth_state_uses (nonce, platform) values ($1, $2) on conflict (nonce) do nothing returning nonce`,
+    [input.nonce, input.platform],
+  );
+  return rows.length === 1;
+}
+
+/** Whether Postgres knows this time zone (the `channels_timezone_known` trigger refuses others). */
+export async function isKnownTimezone(db: SqlClient, timezone: string): Promise<boolean> {
+  const { rows } = await db.query(`select 1 from pg_timezone_names where name = $1`, [timezone]);
+  return rows.length > 0;
+}

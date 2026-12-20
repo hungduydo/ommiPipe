@@ -37,9 +37,9 @@ Stop with `docker compose down` (add `-v` to delete the local data volumes).
 
 | Service | Port on 127.0.0.1 | What it is | Health check |
 |---|---|---|---|
-| `api` | 3300 | Fastify; `POST /niches` and `PATCH /channels/:id` (channel settings), `GET /healthz`; OAuth callbacks and review endpoints come with #86 and #63 | `/healthz`: 200 with the DB up, 503 with it down |
-| `migrate` | — | One-shot, as the database owner: applies pending migrations and sets the `app_rw` password from `APP_DB_PASSWORD`, then exits; `api` and `worker` start after it succeeds and log in as `app_rw` | exit code 0 |
-| `worker` | — | pg-boss jobs: the `system.cron_check` sample (every minute), the retention jobs (`retention.audit`, daily) and `publish.reconcile` (looks for an uncertain post at +2, +10 and +60 min, `RECONCILE_DELAYS_SECONDS`) | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
+| `api` | 3300 | Fastify; `POST /niches` and `PATCH /channels/:id` (channel settings), `GET /oauth/<facebook\|threads>/start` and `/callback` (connect a Page or Threads account; needs the Meta app ids, see `.env.example`), `GET /healthz`; review endpoints come with #63 | `/healthz`: 200 with the DB up, 503 with it down |
+| `migrate` | — | One-shot, as the database owner: applies pending migrations and sets the `app_rw` and `connector_rw` passwords from `APP_DB_PASSWORD` and `CONNECTOR_DB_PASSWORD`, then exits; `api` and `worker` start after it succeeds and log in as `app_rw` (the worker's token jobs as `connector_rw`) | exit code 0 |
+| `worker` | — | pg-boss jobs: the `system.cron_check` sample (every minute), the retention jobs (`retention.audit`, daily), `publish.reconcile` (looks for an uncertain post at +2, +10 and +60 min, `RECONCILE_DELAYS_SECONDS`) and the token jobs (`tokens.check` and `tokens.refresh`, daily, when `TOKEN_KEK` and `CONNECTOR_DATABASE_URL` are set) | internal `:8080/healthz`: 503 when the DB is down or the heartbeat is stale |
 | `postgres` | 5432 | PostgreSQL 16 + pgvector 0.8.7 | `pg_isready` |
 | `directus` | 8055 | Directus 11 on the same database; starts after `migrate` | `/server/health` |
 | `directus-setup` | — | One-shot: sets how Directus shows and edits niches and channels (`ops/directus/setup-collections.mjs`, metadata only), then exits | exit code 0 |
