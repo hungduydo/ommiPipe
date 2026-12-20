@@ -79,7 +79,11 @@ BEGIN
         USING ERRCODE = 'check_violation', CONSTRAINT = 'channel_drafts_transition_allowed';
     END IF;
     IF OLD.status = 'drafting' AND NEW.status IN ('scheduled', 'awaiting_review') THEN
-      SELECT c.review_mode INTO v_mode FROM public.channels c WHERE c.id = NEW.channel_id;
+      -- FOR SHARE (TL on #94): a set_review_mode() in progress holds the channel FOR UPDATE, so this waits
+      -- and reads the new mode; and a switch that starts after this waits for the draft to commit, then its
+      -- pull-back sees the scheduled draft. Without it both could commit and leave an unapproved scheduled
+      -- draft on a review_first channel.
+      SELECT c.review_mode INTO v_mode FROM public.channels c WHERE c.id = NEW.channel_id FOR SHARE;
       IF v_mode IS DISTINCT FROM (CASE NEW.status WHEN 'scheduled' THEN 'auto_publish' ELSE 'review_first' END)::public.review_mode THEN
         RAISE EXCEPTION 'channel_drafts: drafting → % is not allowed on a % channel', NEW.status, coalesce(v_mode::text, 'unknown')
           USING ERRCODE = 'check_violation', CONSTRAINT = 'channel_drafts_transition_condition';

@@ -220,6 +220,52 @@ describe('review queue slice A (nuoikenh#94)', () => {
       expect(await modeRows(c.id)).toEqual([expect.objectContaining({ reason: 'first' })]);
     });
 
+    it('a draft scheduled while a switch to review_first starts: the switch waits for it, then pulls it back (TL, FOR SHARE)', async () => {
+      const c = await channel('auto_publish');
+      const id = await draft(c);
+      const editor = await app.connect();
+      try {
+        await editor.query('begin');
+        await editor.query(`update channel_drafts set status = 'scheduled' where id = $1`, [id]);
+        let finished = false;
+        const switching = setReviewMode(app, { channelId: c.id, mode: 'review_first', actor: owner, reason: 'race' }).finally(() => {
+          finished = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(finished).toBe(false); // blocked on the draft's share lock on the channel
+        await editor.query('commit');
+        await switching;
+      } finally {
+        editor.release();
+      }
+      expect(await statusOf(id)).toBe('awaiting_review');
+      expect(
+        (await db.pool.query(`select count(*)::int as n from channel_drafts where channel_id = $1 and status = 'scheduled' and approved_revision is distinct from current_revision`, [c.id]))
+          .rows[0].n,
+      ).toBe(0);
+      expect(await modeRows(c.id)).toHaveLength(1);
+    });
+
+    it('a switch to review_first in progress makes drafting → scheduled wait, then refuses it (23514)', async () => {
+      const c = await channel('auto_publish');
+      const id = await draft(c);
+      const owner1 = await app.connect();
+      try {
+        await owner1.query('begin');
+        await owner1.query(`select * from set_review_mode($1, 'review_first', 'owner', $2, 'switch')`, [c.id, OWNER]);
+        const scheduling = app.query(`update channel_drafts set status = 'scheduled' where id = $1`, [id]).then(
+          () => 'scheduled',
+          (e: { code?: string; constraint?: string }) => `${e.code} ${e.constraint}`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await owner1.query('commit');
+        expect(await scheduling).toBe('23514 channel_drafts_transition_condition');
+      } finally {
+        owner1.release();
+      }
+      expect(await statusOf(id)).toBe('drafting');
+    });
+
     it('concurrent switches: one wins, the others see the new mode; exactly one change row', async () => {
       const c = await channel('auto_publish');
       await draft(c, ['scheduled']);
