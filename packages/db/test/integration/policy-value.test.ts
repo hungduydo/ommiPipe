@@ -112,7 +112,7 @@ describe('set_policy value check (nuoikenh#80)', () => {
     });
   });
 
-  it('AC3: the six values seeded in 0000, and ai_ism.en from 0007 (nuoikenh#92), all pass the check', async () => {
+  it('AC3: the six values seeded in 0000, ai_ism.en from 0007 (nuoikenh#92) and the two freshness windows from 0014 (nuoikenh#103) all pass the check', async () => {
     const fresh = await createTestDatabase(inject('postgresUrl'));
     try {
       const { rows } = await fresh.pool.query<{ key: string; ok: boolean }>(
@@ -120,7 +120,8 @@ describe('set_policy value check (nuoikenh#80)', () => {
            from policy_config_current c join policy_keys k using (key) order by c.key`,
       );
       expect(rows.map((r) => r.key)).toContain('ai_ism.en');
-      expect(rows).toHaveLength(7);
+      expect(rows.map((r) => r.key)).toEqual(expect.arrayContaining(['freshness.news_days', 'freshness.reference_days']));
+      expect(rows).toHaveLength(9);
       expect(rows.filter((r) => !r.ok)).toEqual([]);
     } finally {
       await fresh.drop();

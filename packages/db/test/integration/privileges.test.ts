@@ -117,7 +117,8 @@ describe('the app role', () => {
     await expect(asApp(`insert into audit_log (actor_kind, actor, action, subject_type) values ('job', 'x', 'y', 'z')`)).resolves.toMatchObject({ rowCount: 1 });
     await expect(asApp(`insert into cost_ledger (occurred_at, kind, provider, units, unit, cost_usd) values (now(), 'tts', 'flite', 1, 's', 0)`)).resolves.toMatchObject({ rowCount: 1 });
     await expect(asApp(`insert into legal_holds (basis, set_by) values ('b', 'owner')`)).resolves.toMatchObject({ rowCount: 1 });
-    await expect(asApp('select * from policy_config_current')).resolves.toMatchObject({ rowCount: 7 });
+    // Seven seeded keys, plus freshness.news_days and freshness.reference_days (0014, nuoikenh#103).
+    await expect(asApp('select * from policy_config_current')).resolves.toMatchObject({ rowCount: 9 });
   });
 
   it.each(['audit_log', 'cost_ledger', 'legal_holds', 'policy_config', 'policy_keys', 'sources', 'assets'])('gets permission denied on update and delete of %s', async (table) => {

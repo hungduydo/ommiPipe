@@ -98,11 +98,22 @@ services:
   worker:
     <<: *app
     command: [node, --import, ./apps/worker/dist/instrument.js, apps/worker/dist/main.js]
+    # The app's two, plus crawl4ai for source.discover (a merge key does not merge nested maps).
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      crawl4ai:
+        condition: service_healthy
     environment:
       <<: *app-env
       HEALTH_PORT: 8080
       PGAPPNAME: worker
       RECONCILE_DELAYS_SECONDS: ${RECONCILE_DELAYS_SECONDS:-120,600,3600}
+      # source.discover (nuoikenh#103): pages through the crawl4ai service, with a generic User-Agent.
+      CRAWL4AI_URL: http://crawl4ai:11235
+      SOURCING_USER_AGENT: ${SOURCING_USER_AGENT:-nuoikenh-fetcher/1.0}
       # tokens.check and tokens.refresh only: the one login that may call decrypt_token() (nuoikenh#86).
       CONNECTOR_DATABASE_URL: postgres://connector_rw:${CONNECTOR_DB_PASSWORD:-nuoikenh-local-connector}@postgres:5432/${POSTGRES_DB:-nuoikenh}
     healthcheck:

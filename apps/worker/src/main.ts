@@ -1,12 +1,22 @@
 import { hostname } from 'node:os';
 import * as Sentry from '@sentry/node';
-import { facebookProvider, threadsProvider } from '@nuoikenh/adapters';
+import {
+  crawl4aiPageFetcher,
+  eldLanguageDetector,
+  facebookProvider,
+  fetchHttpClient,
+  HostRateLimiter,
+  politeWeb,
+  systemClock,
+  threadsProvider,
+} from '@nuoikenh/adapters';
 import { checkDatabase, CONNECTOR_ROLE, createPool, DatabaseLoginError, parseTokenKey, TokenKeyError, waitForDatabaseLogin } from '@nuoikenh/db';
 import { PgBoss } from 'pg-boss';
 import { bossStorage } from './boss.js';
 import { createHealthServer, evaluateHealth, type Heartbeat } from './health.js';
 import { loadWorkerEnv } from './env.js';
 import { logErrorReportingState, reportReconcileEscalation, watchBossErrors } from './error-reporting.js';
+import { DISCOVER_QUEUE, DISCOVER_SWEEP_QUEUE, registerDiscover } from './jobs/discover.js';
 import { RECONCILE_QUEUE, registerReconcile, unconfiguredLookup } from './jobs/reconcile.js';
 import { cronJobs, registerCronJobs } from './jobs/register.js';
 import { tokenJobs } from './jobs/tokens.js';
@@ -104,6 +114,27 @@ await registerReconcile(boss, {
   now: () => new Date(),
 });
 
+// source.discover (nuoikenh#103): feeds, sitemaps and pages through Crawl4AI, every 6 hours. No search
+// provider is configured until the owner chooses one (nuoikenh#106), so serp_query rows record that.
+// The per-host spacing is shared by every run in this process; robots.txt is read again each run.
+const discoverQueues: string[] = [];
+if (env.CRAWL4AI_URL) {
+  const userAgent = env.SOURCING_USER_AGENT;
+  const http = fetchHttpClient({ userAgent });
+  const pages = crawl4aiPageFetcher({ baseUrl: env.CRAWL4AI_URL, apiToken: env.CRAWL4AI_API_TOKEN, userAgent });
+  const limiter = new HostRateLimiter(systemClock);
+  await registerDiscover(boss, {
+    db: pool,
+    log,
+    now: () => new Date(),
+    web: () => politeWeb({ http, pages, userAgent, limiter }),
+    detector: await eldLanguageDetector(),
+  });
+  discoverQueues.push(DISCOVER_QUEUE, DISCOVER_SWEEP_QUEUE);
+} else {
+  log('info', 'source.discover off: CRAWL4AI_URL is not set');
+}
+
 const shutdown = async (signal: string) => {
   log('info', 'shutting down', { signal });
   clearInterval(timer);
@@ -120,6 +151,6 @@ log('info', 'worker ready', {
   healthPort: env.HEALTH_PORT,
   adaptersMode: env.ADAPTERS_MODE,
   jobs: jobs.map((job) => `${job.name} ${job.cron}`),
-  queues: [RECONCILE_QUEUE],
+  queues: [RECONCILE_QUEUE, ...discoverQueues],
   reconcileDelaysSeconds: env.RECONCILE_DELAYS_SECONDS,
 });

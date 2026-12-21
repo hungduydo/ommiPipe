@@ -22,6 +22,14 @@ export const workerEnvSchema = baseEnvSchema
       ),
     ...tokenEnvShape,
     /**
+     * Crawl4AI's base URL, the `crawl4ai` Compose service (nuoikenh#103). Empty = `source.discover` is off.
+     */
+    CRAWL4AI_URL: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    /** Crawl4AI's API token, only if its security is turned on. */
+    CRAWL4AI_API_TOKEN: optionalString,
+    /** The User-Agent of every sourcing request, Crawl4AI's page fetches included: generic, no person or company. */
+    SOURCING_USER_AGENT: z.string().trim().min(1).max(200).default('nuoikenh-fetcher/1.0'),
+    /**
      * The `connector_rw` login (nuoikenh#86, design #61 §2): the only one that may call
      * `decrypt_token()`, used by `tokens.check` and `tokens.refresh` only. Every other job uses
      * DATABASE_URL (app_rw).

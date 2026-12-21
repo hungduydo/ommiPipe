@@ -2,6 +2,9 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { FacebookConfig, ThreadsConfig } from './meta-oauth.js';
+import { CrawlerUnavailableError, type FetchedPage, type PageFetcher } from './sourcing/crawl4ai.js';
+import type { Clock } from './sourcing/etiquette.js';
+import { FetchError, type HttpClient } from './sourcing/http.js';
 
 /**
  * A fake Meta (Facebook Graph and Threads) for tests (nuoikenh#86): the OAuth endpoints that
@@ -214,4 +217,88 @@ export class FakeMeta {
         return error(404, 803);
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The fixture web for source.discover (nuoikenh#103): every sourcing test runs on it, never the network.
+
+/** A clock that only moves when something sleeps on it (or `advance` is called). */
+export function fakeClock(startMs = Date.parse('2026-12-21T12:00:00Z')): Clock & { advance(ms: number): void } {
+  let now = startMs;
+  return {
+    now: () => now,
+    sleep: async (ms) => {
+      now += Math.max(0, ms);
+    },
+    advance: (ms) => {
+      now += ms;
+    },
+  };
+}
+
+/** A feed, sitemap or robots.txt. Unlisted URLs answer 404 with an empty body. */
+export interface FixtureResource {
+  status?: number;
+  body?: string;
+  contentType?: string;
+  /** The URL after redirects. */
+  finalUrl?: string;
+  /** No answer at all (connection refused). */
+  unreachable?: boolean;
+}
+
+/** A page as Crawl4AI returns it. Unlisted URLs are a 404 with no text. */
+export interface FixturePage {
+  status?: number;
+  text?: string;
+  title?: string;
+  publishedAt?: string;
+  canonical?: string;
+  finalUrl?: string;
+  /** The crawler itself is down for this request. */
+  crawlerDown?: boolean;
+}
+
+export interface FixtureRequest {
+  /** The fake clock when the request went out. */
+  at: number;
+  kind: 'http' | 'page';
+  url: string;
+}
+
+export function fixtureWeb(options: {
+  clock: Clock;
+  resources?: Record<string, FixtureResource>;
+  pages?: Record<string, FixturePage>;
+}): { http: HttpClient; pages: PageFetcher; requests: FixtureRequest[] } {
+  const requests: FixtureRequest[] = [];
+  const http: HttpClient = {
+    async get(url) {
+      requests.push({ at: options.clock.now(), kind: 'http', url });
+      const resource = options.resources?.[url];
+      if (resource?.unreachable) throw new FetchError(url, 'connect ECONNREFUSED');
+      return {
+        status: resource?.status ?? (resource ? 200 : 404),
+        url: resource?.finalUrl ?? url,
+        body: resource?.body ?? '',
+        contentType: resource?.contentType ?? null,
+      };
+    },
+  };
+  const pages: PageFetcher = {
+    async fetchPage(url): Promise<FetchedPage> {
+      requests.push({ at: options.clock.now(), kind: 'page', url });
+      const page = options.pages?.[url];
+      if (page?.crawlerDown) throw new CrawlerUnavailableError('crawler not reachable: connect ECONNREFUSED');
+      return {
+        url: page?.finalUrl ?? url,
+        status: page?.status ?? (page ? 200 : 404),
+        text: page?.text ?? '',
+        title: page?.title ?? null,
+        publishedAt: page?.publishedAt ?? null,
+        canonical: page?.canonical ?? null,
+      };
+    },
+  };
+  return { http, pages, requests };
 }
