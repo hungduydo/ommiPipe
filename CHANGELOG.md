@@ -98,6 +98,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   also refills every queued active channel from now to the end of its 7-day window from the current plan, and
   drops the request of one that is not, so a raise, a lowering or a resume takes effect within about 5
   minutes. (nuoikenh#85)
+- `packages/renderer`: the `render.video` job (nuoikenh#99, #49 slice A, design #37 §4). `parseRenderVideoInput`
+  (zod): `{mediaItemId, template, story, libraries}`, where the story is the timed story (one scene per shot with
+  its times) and each library pin is a uuid, a version and a 64-hex sha256 (checked by shape; #65 resolves it). A
+  bad payload throws `RenderJobError` (`retry: false`) naming the field, and so does a set, character or motion
+  missing from the bundle's library, or a voice line whose `audioKey` is not in the store. `renderVideo` renders
+  only the scenes the cache lacks (`<cache>/scenes/<sceneHash>.mp4`; the hash covers the scene, the engine
+  identity, the pins and the render settings), stitches them as the engine's `story.py` does (cross-fades,
+  acrossfade, voice lines at their times) to H.264 High yuv420p, AAC 48 kHz and `+faststart`. The stitch encodes
+  the video in pieces (each shot's middle and each cross-fade, frame-exact) cached in `<cache>/pieces/` by their
+  scenes, frames, encode and ffmpeg build, and joins them by stream copy after checking they share one set of
+  H.264 parameter sets: an unchanged story encodes no video, and a changed scene re-encodes its middle and its two
+  fades. The audio is mixed and encoded whole every time. It checks the Short with ffprobe and
+  the MP4 box order, and puts it in the store at `drafts/media/<mediaItemId>/short.mp4` with its sha256 and the
+  per-scene hashes. `ObjectStore` with `FileStore`; the R2 client comes with the job wiring (#37/#66). The CLI
+  `nuoikenh-render` has `bundle`, `story`, `render-video` and `stills`.
+- Render image target `renderer` (`packages/engine/Dockerfile.render`): Debian's ffmpeg from the same snapshot
+  (Remotion's has no xfade), the renderer, and the engine bundled at build time, so a job never bundles. The CPU
+  cap is the container's `--cpus` and `RENDER_CPUS`; the scene cache is a volume at `/cache`.
+- `packages/renderer/tools/render-docker.sh` and the CI job `render`: ep01 rendered twice at 3 cores, offline (the
+  second must only stitch, under 15 s, with the same scene hashes and no video piece encoded), the frame count,
+  the #51 spec, and ep01's frames from the job's
+  bundle against the golden frames; the timings go to the job summary.
+
 - `packages/db`: migration `0009_directus_login` with the login `directus_rw`, a member of `app` with `CREATE` on
   `public` for its own `directus_*` tables. `migrate` requires `DIRECTUS_DB_PASSWORD` and sets it on every run,
   moves any `directus_*` table, view or sequence the owner made before this over to it (one transaction, never
@@ -279,6 +302,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   migrations instead of expecting two. (nuoikenh#90)
 
 ### Changed
+
+- `packages/engine` joins the pnpm workspace (ADR-020, nuoikenh#99): `@nuoikenh/engine`, pnpm scripts,
+  `package-lock.json` replaced by `pnpm-lock.yaml`. `engine.yml` is folded into `ci.yml`; the jobs keep their
+  names (`engine` is still a required check), and `golden` also runs on a lockfile change. The app image leaves
+  out the engine and the renderer, which have their own image.
 
 - Runbook §0: the GitHub settings are optional, deferred by the owner (D48). If the owner sets up the ruleset, it
   requires all eight checks (the seven in `ci.yml` plus `engine`); `main-guard` is not a required check (it runs

@@ -1,9 +1,6 @@
 packages:
   - apps/*
   - packages/*
-  # The Canvas engine keeps its own npm toolchain (npm ci, package-lock.json) until nuoikenh#49
-  # folds it into the workspace (ADR-020). CI: .github/workflows/engine.yml.
-  - '!packages/engine'
   - tools/*
 # Install scripts stay off: esbuild (drizzle-kit) uses its prebuilt platform package, and ssh2,
 # cpu-features and protobufjs (Testcontainers' Docker client) have pure-JS fallbacks.

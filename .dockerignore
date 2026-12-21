@@ -5,5 +5,7 @@
 .git
 .env
 **/.DS_Store
-# The app image does not run the Canvas engine yet; nuoikenh#49 adds it with the render job (ADR-020).
+# The app image (api, worker) does not render: the engine and the renderer have their own image,
+# packages/engine/Dockerfile.render (nuoikenh#52, nuoikenh#99).
 packages/engine
+packages/renderer

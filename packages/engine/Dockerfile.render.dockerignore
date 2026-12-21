@@ -1,9 +1,21 @@
-# Build context of Dockerfile.render (BuildKit reads <Dockerfile>.dockerignore).
-node_modules
-out
-tests/golden
-.DS_Store
-# generated or local-only (see .gitignore)
-public/vo
-assets/rig
-public/rig
+# Build context of Dockerfile.render: the repository root (BuildKit reads <Dockerfile>.dockerignore).
+# Only the workspace manifests and the two packages the image needs.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!tsconfig.base.json
+!packages/engine
+!packages/renderer
+**/node_modules
+**/dist
+**/out
+**/.turbo
+**/.DS_Store
+# The references are mounted read-only by the scripts, never baked in.
+packages/engine/tests/golden
+# generated or local-only (see packages/engine/.gitignore)
+packages/engine/public/vo
+packages/engine/assets/rig
+packages/engine/public/rig

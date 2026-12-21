@@ -1,5 +1,6 @@
 {
-  "name": "pov-animation",
+  "name": "@nuoikenh/engine",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,12 +8,11 @@
     "typecheck": "tsc -p .",
     "check:stories": "for f in kich-ban/*.story.json; do python3 tools/check_story.py \"$f\" || exit 1; done",
     "test:tools": "python3 -m unittest discover -s tools -p 'test_*.py'",
+    "test": "pnpm run test:tools && pnpm run check:stories",
     "test:golden": "python3 tools/golden.py",
     "golden:update": "python3 tools/golden.py --update",
     "test:golden:docker": "sh tools/golden-docker.sh",
-    "golden:update:docker": "sh tools/golden-docker.sh --update",
-    "test": "npm run typecheck && npm run test:tools && npm run check:stories && npm run test:golden:docker",
-    "test:fast": "npm run typecheck && npm run test:tools && npm run check:stories"
+    "golden:update:docker": "sh tools/golden-docker.sh --update"
   },
   "dependencies": {
     "@remotion/cli": "4.0.548",
@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@types/react": "18.3.12",
+    "esbuild": "0.28.1",
     "typescript": "5.6.3"
-  },
-  "version": "0.1.0"
+  }
 }
