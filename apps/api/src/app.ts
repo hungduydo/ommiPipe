@@ -3,6 +3,7 @@ import Fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify
 import { registerAuth } from './auth.js';
 import { registerActivationRoutes } from './routes/activation.js';
 import { registerChannelRoutes } from './routes/channels.js';
+import { registerDraftRoutes } from './routes/drafts.js';
 import { registerOAuthRoutes, type OAuthDeps } from './routes/oauth.js';
 import { registerReviewModeRoutes } from './routes/review-mode.js';
 
@@ -80,6 +81,7 @@ export function buildApp({ checkDb, serviceToken, logger = false, db, oauth, now
   if (db) registerActivationRoutes(app, db, now);
   if (db && oauth) registerOAuthRoutes(app, db, oauth);
   if (db) registerReviewModeRoutes(app, db);
+  if (db) registerDraftRoutes(app, db, now);
 
   return app;
 }

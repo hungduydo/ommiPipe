@@ -18,6 +18,16 @@ export {
   type NichePeriod,
 } from './channels.js';
 export { createDb, type Db } from './client.js';
+export {
+  approveDraft,
+  DraftActionError,
+  rejectDraft,
+  rescheduleDraft,
+  reviseDraft,
+  type DraftActionErrorCode,
+  type DraftActionResult,
+  type DraftStatus,
+} from './draft-actions.js';
 export { checkEligibility, type Eligibility, type EligibilityInput, type EligibilityPlatform, type SubjectEligibility } from './eligibility.js';
 export { checkDatabase, type DbHealth, type Queryable } from './health.js';
 export { urlSha256 } from './library.js';
@@ -105,6 +115,7 @@ export {
   dispatchSingletonKey,
   PUBLISH_DISPATCH_QUEUE,
   ReviewModeUnchangedError,
+  cancelDispatchJobs,
   setReviewMode,
   type ModeActor,
   type ReviewMode,

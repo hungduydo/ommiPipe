@@ -53,6 +53,24 @@ export class ReviewModeUnchangedError extends Error {
 
 const codeOf = (error: unknown) => (error as { code?: string } | null)?.code;
 
+/**
+ * Cancels the pending `publish.dispatch` jobs of these drafts, in the caller's transaction: a draft that
+ * was pulled back or edited can never still be published by an old job. Returns how many were cancelled.
+ */
+export async function cancelDispatchJobs(client: SqlClient, draftIds: string[]): Promise<number> {
+  if (draftIds.length === 0) return 0;
+  // pg-boss creates its schema when the worker first starts; before that there is no job to cancel.
+  const boss = await client.query<{ job: string | null }>(`select to_regclass('pgboss.job')::text as job`);
+  if (!boss.rows[0]?.job) return 0;
+  const cancelled = await client.query<{ id: string }>(
+    `update pgboss.job set state = 'cancelled', completed_on = now()
+      where name = $1 and state < 'active' and split_part(singleton_key, ':', 1) = any($2::text[])
+      returning id`,
+    [PUBLISH_DISPATCH_QUEUE, draftIds],
+  );
+  return cancelled.rows.length;
+}
+
 export async function setReviewMode(db: TransactionalDb, change: ReviewModeSwitch): Promise<ReviewModeResult> {
   const client = await db.connect();
   try {
@@ -61,20 +79,7 @@ export async function setReviewMode(db: TransactionalDb, change: ReviewModeSwitc
       'select draft_id, revision from set_review_mode($1, $2, $3, $4, $5, $6)',
       [change.channelId, change.mode, change.actor.kind, change.actor.kind === 'owner' ? change.actor.id : null, change.reason, change.warningId ?? null],
     );
-    let cancelledJobs = 0;
-    if (rows.length > 0) {
-      // pg-boss creates its schema when the worker first starts; before that there is no job to cancel.
-      const boss = await client.query<{ job: string | null }>(`select to_regclass('pgboss.job')::text as job`);
-      if (boss.rows[0]?.job) {
-        const cancelled = await client.query<{ id: string }>(
-          `update pgboss.job set state = 'cancelled', completed_on = now()
-            where name = $1 and state < 'active' and split_part(singleton_key, ':', 1) = any($2::text[])
-            returning id`,
-          [PUBLISH_DISPATCH_QUEUE, rows.map((r) => r.draft_id)],
-        );
-        cancelledJobs = cancelled.rows.length;
-      }
-    }
+    const cancelledJobs = await cancelDispatchJobs(client, rows.map((r) => r.draft_id));
     await client.query('commit');
     return { pulledBack: rows.map((r) => ({ draftId: r.draft_id, revision: r.revision })), cancelledJobs };
   } catch (error) {
