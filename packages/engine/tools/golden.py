@@ -7,13 +7,16 @@ tests/golden/. Any engine change that alters existing output shows up here.
 The references are rendered in the pinned image (Dockerfile.render, linux/amd64), and that is where
 the test counts (nuoikenh#52):
 
-  npm run test:golden:docker      # compare, then render every case again and require 0 changed pixels
-  npm run golden:update:docker    # re-create the references (only when the change is intended,
+  pnpm test:golden:docker      # compare, then render every case again and require 0 changed pixels
+  pnpm golden:update:docker    # re-create the references (only when the change is intended,
                                   # and say so in the PR: "golden frames updated because …")
 
-`npm run test:golden` runs the same comparison on the host for a quick look. Another OS or Chrome
+`pnpm test:golden` runs the same comparison on the host for a quick look. Another OS or Chrome
 build draws text differently, so a host run may report DIFF where the image does not; --update
 refuses to run outside the image.
+
+`golden.py --check DIR` compares PNGs rendered elsewhere, named like the cases, with the references
+(the renderer renders ep01's frames from its own bundle, nuoikenh#99).
 
 A frame passes when at most TOLERANCE of its pixels differ by more than THRESHOLD (0–255).
 """
@@ -39,6 +42,13 @@ CASES = [
     ('scenes/view-demo.json', 95, 0.5),
     ('scenes/tho-da.json', 31, 1.0),
     ('scenes/side-actions.json', 60, 1.0),
+    # ep01, the Short the renderer's render.video job is checked with (nuoikenh#99): one frame inside each
+    # scene, clear of the cross-fades. The renderer renders the same frames from its own bundle and
+    # compares them with these references (--check).
+    ('scenes/duong-di-khoi-da/01-mo-da.json', 240, 0.5),
+    ('scenes/duong-di-khoi-da/02-tren-thuyen.json', 240, 0.5),
+    ('scenes/duong-di-khoi-da/03-dem-ben-song.json', 330, 0.5),
+    ('scenes/duong-di-khoi-da/04-toan-canh-giza.json', 115, 0.5),
 ]
 # Two CanvasScene instances in one page (tests/compositions, nuoikenh#95): each half of the frame must equal
 # that scene rendered alone, pixel for pixel.
@@ -114,15 +124,42 @@ def keep(path, label):
     return dest
 
 
+def check(directory):
+    """Compares stills rendered elsewhere (named like the cases) with the references: the renderer's check."""
+    names = sorted(f for f in os.listdir(directory) if f.endswith('.png'))
+    if not names:
+        print(f'no stills in {directory}')
+        return 1
+    failed = []
+    for label in names:
+        ref = os.path.join(GOLDEN, label)
+        if not os.path.exists(ref):
+            failed.append(f'{ref} is missing')
+            print(f'MISSING  {ref}')
+            continue
+        frac, mx = compare(ref, os.path.join(directory, label))
+        ok = frac <= TOLERANCE
+        print(f"{'ok      ' if ok else 'DIFF    '}{ref}  changed={frac:.4%} max={mx}")
+        if not ok:
+            failed.append(ref)
+    if failed:
+        print(f'\n{len(failed)} still(s) differ from the golden frames:\n  ' + '\n  '.join(failed))
+        return 1
+    print(f'\nAll {len(names)} stills match the golden frames')
+    return 0
+
+
 def main(argv):
+    if '--check' in argv:
+        return check(argv[argv.index('--check') + 1])
     update = '--update' in argv
     repeat = '--repeat' in argv
     if update and not IN_IMAGE:
-        print('golden.py --update runs only in the render image: npm run golden:update:docker', file=sys.stderr)
+        print('golden.py --update runs only in the render image: pnpm golden:update:docker', file=sys.stderr)
         return 2
     if not IN_IMAGE:
         print('Host run: the references come from the render image, so text may differ here. '
-              'The check that counts is npm run test:golden:docker.\n')
+              'The check that counts is pnpm test:golden:docker.\n')
     os.makedirs(GOLDEN, exist_ok=True)
     failed = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -143,7 +180,7 @@ def main(argv):
                 print(f'updated  {ref}')
                 continue
             if not os.path.exists(ref):
-                failed.append(f'{ref} is missing (run npm run golden:update:docker)')
+                failed.append(f'{ref} is missing (run pnpm golden:update:docker)')
                 print(f'MISSING  {ref}')
                 continue
             frac, mx = compare(ref, out)

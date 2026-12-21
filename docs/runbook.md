@@ -36,8 +36,9 @@ on every pull request (including `gitleaks` and `commit-emails`), and `main-guar
       so 1 approval would block every merge; the TL review is recorded on the Kanzo card), dismiss stale
       approvals on new pushes, and require conversation resolution.
 - [ ] Require status checks to pass, with branches up to date, all eight: `lint`, `typecheck`, `unit`,
-      `integration`, `build`, `gitleaks`, `commit-emails` (`.github/workflows/ci.yml`) and `engine`
-      (`.github/workflows/engine.yml`). All eight have run since the first push, so GitHub lists them.
+      `integration`, `build`, `gitleaks`, `commit-emails` and `engine`, all in `.github/workflows/ci.yml`
+      (`engine` moved there from `engine.yml` in nuoikenh#99, with the same name). All eight have run since the
+      first push, so GitHub lists them.
       `main-guard` is not a required check: it runs only on pushes to `main`, never on a pull request, so a
       ruleset that required it would block every merge.
 

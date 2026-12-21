@@ -1,6 +1,29 @@
 /**
- * Render-job wrapper and the post and Short templates (nuoikenh#49).
- * It depends on the Canvas engine, which is imported to `packages/engine` with its history (ADR-020, nuoikenh#69).
- * Empty in the skeleton (nuoikenh#70).
+ * The renderer (nuoikenh#49 slice A, nuoikenh#99): the `render.video` job on the Canvas engine
+ * (`packages/engine`, ADR-020). `render.still` and the post templates follow in nuoikenh#100.
  */
-export {};
+export {
+  libraryPinSchema,
+  parseRenderVideoInput,
+  RenderJobError,
+  renderVideoInputSchema,
+  renderVideoOutputSchema,
+  sceneSchema,
+  SHORT_SPEC,
+  timedStorySchema,
+  VIDEO_TEMPLATES,
+  type LibraryPin,
+  type RenderVideoInput,
+  type RenderVideoOutput,
+  type Scene,
+  type TimedStory,
+  type VideoTemplate,
+} from './contract.js';
+export { bundleEngine, bundleIdentity, engineDir } from './bundle.js';
+export { canonicalJson, engineIdentity, sceneHash, SCENE_RENDER_SETTINGS } from './hash.js';
+export { assertLibraryHas, libraryRefs } from './library.js';
+export { isFaststart, probe, topLevelBoxes, type Probe } from './probe.js';
+export { STITCH_ENCODE, stitchArgs } from './stitch.js';
+export { storyFromSceneDir } from './story.js';
+export { FileStore, videoKey, type ObjectStore } from './store.js';
+export { remotionSceneRenderer, renderVideo, type RenderVideoDeps, type SceneRenderer } from './video.js';

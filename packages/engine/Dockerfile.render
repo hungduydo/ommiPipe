@@ -1,23 +1,25 @@
 # syntax=docker/dockerfile:1.7
-# The pinned render image of the Canvas engine (nuoikenh#52). The golden frames are rendered and compared
-# in it, so a reference made on one machine matches every other one, CI included. It is also the base the
-# renderer service (packages/renderer, nuoikenh#49) builds on.
+# The pinned render image of the Canvas engine (nuoikenh#52) and the renderer built on it (nuoikenh#99).
+# The golden frames are rendered and compared in it, so a reference made on one machine matches every
+# other one, CI included.
 #
 # Everything that decides a pixel is pinned:
 #   - the base image, by digest (node 22.22.1 on Debian 12, linux/amd64 like the CI runners);
 #   - Debian packages, from a dated snapshot of the archive (DEBIAN_SNAPSHOT), not "latest";
-#   - npm packages, by package-lock.json (npm ci);
+#   - npm packages, by the workspace's pnpm-lock.yaml (the engine joined the workspace in nuoikenh#99);
 #   - Chrome Headless Shell, by the Remotion version in the lockfile (`remotion browser ensure`);
 #   - the font, vendored in public/fonts (SIL OFL 1.1).
-# Nothing is downloaded at render time: tools/golden-docker.sh runs the container with --network none.
+# Nothing is downloaded at render time: the scripts run the container with --network none.
 #
-# Build and test from packages/engine: npm run test:golden:docker
+# The build context is the repository root (Dockerfile.render.dockerignore keeps it to the two packages):
+#   golden frames:  pnpm --filter @nuoikenh/engine test:golden:docker
+#   renderer:       sh packages/renderer/tools/render-docker.sh
 
 FROM --platform=linux/amd64 node:22.22.1-bookworm-slim@sha256:4f77a690f2f8946ab16fe1e791a3ac0667ae1c3575c3e4d0d4589e9ed5bfaf3d AS render-base
 
 ARG DEBIAN_SNAPSHOT=20261215T000000Z
 # Chrome Headless Shell's shared libraries (Remotion's list for Debian) and python3 with numpy and
-# Pillow for tools/golden.py. Remotion 4 ships its own ffmpeg (@remotion/compositor-*), so none here.
+# Pillow for tools/golden.py. Remotion 4 ships its own ffmpeg (@remotion/compositor-*) for the scenes.
 RUN set -eux; \
     rm -f /etc/apt/sources.list.d/debian.sources; \
     printf '%s\n' \
@@ -33,17 +35,52 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 ENV NUOIKENH_RENDER_IMAGE=1 \
+    CI=true \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     REMOTION_DISABLE_TELEMETRY=1
-WORKDIR /engine
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund && npx remotion browser ensure
+# pnpm at the version of the root package.json's packageManager.
+RUN npm install --global pnpm@11.0.8 && npm cache clean --force
+WORKDIR /repo
+# Only the manifests first, so the dependency layer is reused until the lockfile changes. The install
+# takes the root (TypeScript), the engine and the renderer only, as the lockfile pins them.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc tsconfig.base.json ./
+COPY packages/engine/package.json packages/engine/
+COPY packages/renderer/package.json packages/renderer/
+RUN pnpm install --frozen-lockfile --filter nuoikenh-platform --filter @nuoikenh/engine --filter @nuoikenh/renderer \
+ && cd packages/engine && pnpm exec remotion browser ensure
 
-# The engine itself, for the golden test. The renderer (#49) stops at render-base and adds its own code.
+# The engine itself, for the golden test.
 FROM render-base AS golden
-COPY . .
+COPY packages/engine/ packages/engine/
+WORKDIR /repo/packages/engine
 # The container runs as the caller's uid (so --update writes files the caller owns): let it write
 # Remotion's and webpack's caches.
 RUN mkdir -p node_modules/.cache out && chmod -R a+rwX node_modules/.cache node_modules/.remotion out
 ENV HOME=/tmp
 CMD ["python3", "tools/golden.py"]
+
+# The renderer (nuoikenh#99): the render.video job on the engine, with ffmpeg for the stitch.
+FROM render-base AS renderer
+# Remotion's own ffmpeg has no xfade or acrossfade, so the stitch uses Debian's (same snapshot).
+RUN set -eux; \
+    apt-get -o Acquire::Retries=5 update; \
+    apt-get install -y --no-install-recommends ffmpeg; \
+    rm -rf /var/lib/apt/lists/*
+# Remotion looks for Chrome Headless Shell under the running package's node_modules/.remotion: fetch the
+# same pinned build for the renderer now, since jobs run offline and as an unprivileged user.
+RUN cd packages/renderer \
+ && node -e "import('@remotion/renderer').then((r) => r.ensureBrowser({ logLevel: 'error' }))" \
+ && chmod -R a+rX node_modules/.remotion
+COPY packages/engine/ packages/engine/
+COPY packages/renderer/ packages/renderer/
+# Compile the renderer, then bundle the engine once into the image: a job never bundles, so an
+# unchanged story re-renders with the stitch only.
+RUN pnpm --filter @nuoikenh/renderer build \
+ && node packages/renderer/dist/cli.js bundle /opt/render/bundle \
+ && mkdir -p /cache /work && chmod a+rwX /cache /work
+ENV HOME=/tmp \
+    RENDER_BUNDLE_DIR=/opt/render/bundle \
+    RENDER_CACHE_DIR=/cache \
+    RENDER_WORK_DIR=/work
+WORKDIR /repo/packages/renderer
+ENTRYPOINT ["node", "dist/cli.js"]

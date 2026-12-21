@@ -75,10 +75,12 @@ packages/
   domain/     domain types, schemas and rules
   llm/        LLM provider abstraction and versioned prompts (ADR-005)
   adapters/   publishing adapters: Facebook Page, Threads, YouTube (ADR-018)
-  renderer/   render-job wrapper and post/Short templates over packages/engine (ADR-020, nuoikenh#49)
+  renderer/   the render.video job over packages/engine: zod contract, scene cache, ffmpeg stitch to the #51
+              spec, its image (engine Dockerfile.render, target renderer) and tools/render-docker.sh
+              (nuoikenh#99); render.still and the post templates follow (nuoikenh#100)
   ui/         design tokens (tokens.json → tokens.css, tokens.ts) and shared Vue 3 components (D37)
   engine/     Canvas video engine (Remotion), imported with its history from pov-animation (ADR-020,
-              nuoikenh#69); its own npm toolchain, outside the pnpm workspace until nuoikenh#49
+              nuoikenh#69); in the pnpm workspace since nuoikenh#99, golden frames in its pinned render image
 tools/ci/           CI helpers (main-guard)
 ops/backup/         nightly encrypted backup and restore (Compose profile `backup`)
 docs/runbook.md     what to do when things break
@@ -92,9 +94,11 @@ docker-compose.yml  local stack
 (secrets in any commit) and `commit-emails` (only the owner's noreply address) on every pull request and push to
 `main`. The repository is public (D40), so the `main` ruleset requires these checks before a merge;
 `main-guard.yml` is the second check: it fails, and alerts the TL/dev Telegram group, on any push to `main` that is
-not the merge commit of a merged pull request with all eight checks green. `.github/workflows/engine.yml` adds the
-`engine` check: it runs the engine's `npm ci && npm run test:fast` when `packages/engine/` changed, and reports
-success at once when it did not. Actions are pinned to commit SHAs and
+not the merge commit of a merged pull request with all eight checks green. The eighth, `engine`, is in `ci.yml` too
+(nuoikenh#99 folded `engine.yml` in): it runs the engine's typecheck, tools tests and story checks when
+`packages/engine/` changed, and reports success at once when it did not. `golden` (the engine's golden frames in the
+pinned render image) and `render` (the `render.video` job on ep01 in the renderer image) run when the engine, the
+renderer or the lockfile changed; a PR that runs `golden` merges only with it green (D52). Actions are pinned to commit SHAs and
 Dependabot proposes updates weekly. The owner's optional GitHub settings (deferred, D48) are in [docs/runbook.md](docs/runbook.md) §0.
 
 ## Backups
