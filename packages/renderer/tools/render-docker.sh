@@ -3,7 +3,8 @@
 # RENDER_CPUS cores (default 3, the renderer's cap on the CPX31-class box: architecture §6).
 #
 #   1. render ep01 from an empty scene cache: every scene renders, then the stitch (timed);
-#   2. render it again: the stitch only, under 15 s, with the same scene hashes (AC 2);
+#   2. render it again: the stitch only, under 15 s, with the same scene hashes and no video piece
+#      encoded (the stitch copies the cached pieces and mixes the sound; AC 2);
 #   3. the output meets #51 (the job checks it with ffprobe; printed again here): H.264, AAC 48 kHz, +faststart;
 #   4. the job's bundle renders ep01's golden frames, and they match tests/golden (the #52 check, AC 1).
 #
@@ -44,9 +45,11 @@ cat "$out/golden.txt"
 key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["r2Key"])' "$out/first.json")
 dock --entrypoint ffprobe "$image" -v error -show_entries \
   stream=codec_name,profile,width,height,pix_fmt,sample_rate,channels:format=duration -of compact "/out/store/$key" > "$out/ffprobe.txt"
+dock --entrypoint ffprobe "$image" -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets \
+  -of csv=p=0 "/out/store/$key" > "$out/frames.txt"
 
 python3 - "$out" "$t0" "$t1" "$t2" "$cpus" <<'EOF'
-import json, os, sys
+import json, math, os, sys
 out, t0, t1, t2, cpus = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5]
 first, second = (json.load(open(os.path.join(out, f))) for f in ('first.json', 'second.json'))
 problems = []
@@ -56,6 +59,11 @@ if second['rendered'] != 0:
     problems.append(f"second run rendered {second['rendered']} scenes; want the stitch only")
 if second['sceneHashes'] != first['sceneHashes']:
     problems.append('scene hashes changed between two renders of the same story')
+if second['piecesEncoded'] != 0:
+    problems.append(f"second run encoded {second['piecesEncoded']} video pieces; want 0")
+frames, want = int(open(os.path.join(out, 'frames.txt')).read().strip()), math.ceil(first['durationSec'] * 30 - 1e-6)
+if frames != want:
+    problems.append(f"the Short has {frames} video frames; want {want}")
 if second['ms'] >= 15000:
     problems.append(f"second run took {second['ms']} ms; want under 15 s")
 if 'All 4 stills match the golden frames' not in open(os.path.join(out, 'golden.txt')).read():
@@ -67,12 +75,12 @@ report = f"""## render.video on ep01 (nuoikenh#99)
 
 Capped at {cpus} cores, offline, in the render image. Short: {first['durationSec']} s, {first['bytes'] / 1e6:.1f} MB, sha256 `{first['sha256'][:16]}…`.
 
-| Run | Scenes rendered | Job time | Stitch | Wall (with container start) |
-|---|---|---|---|---|
-| empty scene cache | {first['rendered']} of {len(first['sceneHashes'])} | {first['ms'] / 1000:.1f} s | {first['stitchMs'] / 1000:.1f} s | {t1 - t0:.1f} s |
-| unchanged story | {second['rendered']} of {len(second['sceneHashes'])} | {second['ms'] / 1000:.1f} s | {second['stitchMs'] / 1000:.1f} s | {t2 - t1:.1f} s |
+| Run | Scenes rendered | Video pieces encoded | Job time | Stitch | Wall (with container start) |
+|---|---|---|---|---|---|
+| empty scene cache | {first['rendered']} of {len(first['sceneHashes'])} | {first['piecesEncoded']} | {first['ms'] / 1000:.1f} s | {first['stitchMs'] / 1000:.1f} s | {t1 - t0:.1f} s |
+| unchanged story | {second['rendered']} of {len(second['sceneHashes'])} | {second['piecesEncoded']} | {second['ms'] / 1000:.1f} s | {second['stitchMs'] / 1000:.1f} s | {t2 - t1:.1f} s |
 
-Scene hashes equal: {second['sceneHashes'] == first['sceneHashes']}.
+Scene hashes equal: {second['sceneHashes'] == first['sceneHashes']}. Video frames: {frames} (want {want}).
 
 ffprobe:
 ```

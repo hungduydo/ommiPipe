@@ -83,6 +83,8 @@ export const renderVideoOutputSchema = z.object({
   rendered: z.number().int().min(0),
   ms: z.number().int().min(0),
   stitchMs: z.number().int().min(0),
+  /** Video pieces the stitch encoded; 0 when every scene and fade was in the cache. */
+  piecesEncoded: z.number().int().min(0),
 });
 export type RenderVideoOutput = z.infer<typeof renderVideoOutputSchema>;
 

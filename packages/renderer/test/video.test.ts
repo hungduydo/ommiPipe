@@ -43,9 +43,13 @@ beforeEach(async () => {
   };
 });
 afterEach(async () => {
-  for (const name of ['FAKE_FFMPEG_LOG', 'FAKE_PROBE', 'FAKE_DURATION', 'FAKE_LATE_MOOV']) delete process.env[name];
+  for (const name of ['FAKE_FFMPEG_LOG', 'FAKE_PROBE', 'FAKE_DURATION', 'FAKE_LATE_MOOV', 'FAKE_FFMPEG_BUILD', 'FAKE_PARAMS', 'FAKE_FRAME_SKEW']) delete process.env[name];
   await rm(root, { recursive: true, force: true });
 });
+
+/** The ffmpeg calls since the log was last cleared (each an argument list). */
+const ffmpegCalls = async () => (existsSync(ffmpegLog) ? (await readFile(ffmpegLog, 'utf8')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as string[]) : []);
+const inputsOf = (args: string[]) => args.filter((_, i) => args[i - 1] === '-i');
 
 describe('renderVideo (nuoikenh#99)', () => {
   it('renders every scene once, stitches, and stores the Short with its hash, spec and scene hashes', async () => {
@@ -66,22 +70,56 @@ describe('renderVideo (nuoikenh#99)', () => {
     const stored = await readFile(join(root, 'store', out.r2Key));
     expect(out.sha256).toBe(createHash('sha256').update(stored).digest('hex'));
     expect(out.bytes).toBe(stored.length);
-    // The stitch gets the cached scene files in shot order.
-    const args = JSON.parse((await readFile(ffmpegLog, 'utf8')).trim()) as string[];
-    expect(args.filter((_, i) => args[i - 1] === '-i')).toEqual(out.sceneHashes.map((h) => join(deps.cacheDir, 'scenes', `${h}.mp4`)));
-    // The job's scratch space is gone; the cache holds the four scenes and nothing half-written.
+    // The stitch encodes the seven pieces (four middles, three fades), then joins them with the cached
+    // scene files' sound, in shot order.
+    const calls = await ffmpegCalls();
+    expect(calls).toHaveLength(8);
+    expect(out.piecesEncoded).toBe(7);
+    expect(inputsOf(calls.at(-1)!).slice(1)).toEqual(out.sceneHashes.map((h) => join(deps.cacheDir, 'scenes', `${h}.mp4`)));
+    // The job's scratch space is gone; the cache holds the four scenes and the seven pieces, nothing half-written.
     expect(await readdir(deps.workDir)).toEqual([]);
     expect((await readdir(join(deps.cacheDir, 'scenes'))).sort()).toEqual(out.sceneHashes.map((h) => `${h}.mp4`).sort());
+    expect((await readdir(join(deps.cacheDir, 'pieces'))).filter((f) => /^[0-9a-f]{64}\.mp4$/.test(f))).toHaveLength(7);
+    expect(await readdir(join(deps.cacheDir, 'pieces'))).toHaveLength(7);
   });
 
   it('AC: an unchanged story re-renders with the stitch only, and the scene hashes are the same', async () => {
     const payload = await ep01Payload();
     const first = await renderVideo(payload, deps);
     rendered = [];
+    await rm(ffmpegLog);
     const again = await renderVideo({ ...payload, mediaItemId: crypto.randomUUID() }, deps);
     expect(rendered).toEqual([]);
     expect(again.rendered).toBe(0);
     expect(again.sceneHashes).toEqual(first.sceneHashes);
+    // The stitch encodes no video: one ffmpeg call mixes the sound and copies the cached pieces.
+    expect(again.piecesEncoded).toBe(0);
+    const calls = await ffmpegCalls();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.join(' ')).toContain('-c:v copy');
+  });
+
+  it('a new ffmpeg build re-encodes every piece', async () => {
+    const payload = await ep01Payload();
+    await renderVideo(payload, deps);
+    process.env.FAKE_FFMPEG_BUILD = 'fake-2';
+    expect((await renderVideo(payload, deps)).piecesEncoded).toBe(7);
+  });
+
+  it('a piece with the wrong frame count fails the job and stays out of the cache', async () => {
+    process.env.FAKE_FRAME_SKEW = '1';
+    await expect(renderVideo(await ep01Payload(), deps)).rejects.toThrow(/middle of shot 0 has 511 frames, want 510/);
+    expect(await readdir(join(deps.cacheDir, 'pieces'))).toEqual([]);
+    expect(existsSync(join(root, 'store'))).toBe(false);
+  });
+
+  it('pieces whose H.264 parameter sets differ are never joined', async () => {
+    const payload = await ep01Payload();
+    await renderVideo(payload, deps);
+    process.env.FAKE_PARAMS = 'other-encoder';
+    const shots = payload.story.shots.map((s, i) => (i === 2 ? { ...s, scene: { ...s.scene, note: 'changed' } } : s));
+    await expect(renderVideo({ ...payload, mediaItemId: crypto.randomUUID(), story: { ...payload.story, shots } }, deps)).rejects.toThrow(/2 different H.264 parameter sets/);
+    expect((await readdir(join(root, 'store', 'drafts', 'media')))).toEqual([payload.mediaItemId]);
   });
 
   it('a changed scene re-renders that scene only', async () => {
@@ -92,6 +130,8 @@ describe('renderVideo (nuoikenh#99)', () => {
     const out = await renderVideo({ ...payload, story: { ...payload.story, shots } }, deps);
     expect(rendered).toHaveLength(1);
     expect(out.rendered).toBe(1);
+    // Its middle and the fades into and out of it; the other pieces come from the cache.
+    expect(out.piecesEncoded).toBe(3);
   });
 
   it('a scene render that fails leaves nothing in the cache, and the job fails (retryable)', async () => {
@@ -130,8 +170,8 @@ describe('renderVideo (nuoikenh#99)', () => {
     await writeFile(join(root, 'store', 'voice', 'l0.wav'), 'wav');
     const narration = payload.story.narration.map((n, j) => (j === 0 ? { ...n, audioKey: 'voice/l0.wav' } : n));
     await renderVideo({ ...payload, story: { ...payload.story, narration } }, deps);
-    const args = JSON.parse((await readFile(ffmpegLog, 'utf8')).trim()) as string[];
-    expect(args.filter((_, i) => args[i - 1] === '-i')).toHaveLength(5);
+    const args = (await ffmpegCalls()).at(-1)!;
+    expect(inputsOf(args)).toHaveLength(6);
     expect(args[args.indexOf('-filter_complex') + 1]).toContain(`adelay=${Math.round(narration[0]!.start * 1000)}|`);
 
     const missing = payload.story.narration.map((n, j) => (j === 4 ? { ...n, audioKey: 'voice/none.wav' } : n));

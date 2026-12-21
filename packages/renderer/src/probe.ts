@@ -58,3 +58,12 @@ export async function probe(path: string, ffprobe = process.env.FFPROBE ?? 'ffpr
     audio: a && { codec: a.codec_name ?? '', sampleRate: Number(a.sample_rate ?? NaN), channels: a.channels ?? 0 },
   };
 }
+
+/** The first video stream's frame count (from the container, no decode) and its codec parameter sets (SPS and PPS for H.264). */
+export async function videoStream(path: string, ffprobe = process.env.FFPROBE ?? 'ffprobe'): Promise<{ frames: number; extradata: string }> {
+  const out = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames,extradata', '-show_data', '-of', 'json', path]);
+  const s = (JSON.parse(out) as { streams?: Array<{ nb_frames?: string; extradata?: string }> }).streams?.[0];
+  const frames = Number(s?.nb_frames);
+  if (!s || !Number.isInteger(frames) || frames < 1) throw new Error(`${path}: no video frame count`);
+  return { frames, extradata: s.extradata ?? '' };
+}

@@ -22,8 +22,8 @@ export {
 export { bundleEngine, bundleIdentity, engineDir } from './bundle.js';
 export { canonicalJson, engineIdentity, sceneHash, SCENE_RENDER_SETTINGS } from './hash.js';
 export { assertLibraryHas, libraryRefs } from './library.js';
-export { isFaststart, probe, topLevelBoxes, type Probe } from './probe.js';
-export { STITCH_ENCODE, stitchArgs } from './stitch.js';
+export { isFaststart, probe, topLevelBoxes, videoStream, type Probe } from './probe.js';
+export { AUDIO_ENCODE, frameAt, muxArgs, pieceArgs, pieceFrames, pieceKey, stitchPlan, stitchShort, VIDEO_ENCODE, type Piece, type StitchDeps } from './stitch.js';
 export { storyFromSceneDir } from './story.js';
 export { FileStore, videoKey, type ObjectStore } from './store.js';
 export { remotionSceneRenderer, renderVideo, type RenderVideoDeps, type SceneRenderer } from './video.js';

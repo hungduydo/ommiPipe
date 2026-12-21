@@ -6,8 +6,7 @@ import { RenderJobError, parseRenderVideoInput, renderVideoOutputSchema, SHORT_S
 import { sceneHash, sha256File } from './hash.js';
 import { assertLibraryHas } from './library.js';
 import { isFaststart, probe } from './probe.js';
-import { run } from './process.js';
-import { stitchArgs } from './stitch.js';
+import { stitchShort } from './stitch.js';
 import { videoKey, type ObjectStore } from './store.js';
 
 /** Renders one scene of the engine to an H.264 file. The default uses Remotion; tests may pass another. */
@@ -16,7 +15,7 @@ export type SceneRenderer = (scene: Scene, out: string) => Promise<void>;
 export interface RenderVideoDeps {
   /** The engine bundle made by `bundle` (with `engine.sha256` and `public/library`). */
   bundleDir: string;
-  /** The scene cache: `<cacheDir>/scenes/<hash>.mp4`. A volume, so it outlives the container. */
+  /** The scene cache `<cacheDir>/scenes/<hash>.mp4` and the stitch's piece cache `<cacheDir>/pieces/`. A volume, so it outlives the container. */
   cacheDir: string;
   /** Scratch space for one job; cleared after it. */
   workDir: string;
@@ -107,7 +106,12 @@ export async function renderVideo(payload: unknown, deps: RenderVideoDeps): Prom
 
     const out = join(work, 'short.mp4');
     const t1 = now();
-    await run(deps.ffmpeg ?? 'ffmpeg', stitchArgs(story, files, voice, out));
+    const stitch = await stitchShort(story, files, hashes, voice, out, {
+      ffmpeg: deps.ffmpeg ?? 'ffmpeg',
+      ffprobe: deps.ffprobe,
+      pieceDir: join(deps.cacheDir, 'pieces'),
+      workDir: work,
+    });
     const stitchMs = now() - t1;
 
     const info = await probe(out, deps.ffprobe);
@@ -139,8 +143,9 @@ export async function renderVideo(payload: unknown, deps: RenderVideoDeps): Prom
       rendered,
       ms: now() - started,
       stitchMs,
+      piecesEncoded: stitch.encoded,
     });
-    log('render.video done', { mediaItemId: input.mediaItemId, r2Key: key, rendered, reused: hashes.length - rendered, ms: result.ms, stitchMs });
+    log('render.video done', { mediaItemId: input.mediaItemId, r2Key: key, rendered, reused: hashes.length - rendered, ms: result.ms, stitchMs, piecesEncoded: stitch.encoded, pieces: stitch.pieces });
     return result;
   } finally {
     await rm(work, { recursive: true, force: true });
