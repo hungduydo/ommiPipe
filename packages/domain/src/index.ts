@@ -79,3 +79,18 @@ export {
   type VoiceProfileDraft,
   type VoiceProfileIssue,
 } from './voice.js';
+export {
+  approveDraftSchema,
+  canonicalJson,
+  PLATFORM_TEXT_LIMITS,
+  rejectDraftSchema,
+  rescheduleDraftSchema,
+  reviseDraftSchema,
+  revisionSchema,
+  textLength,
+  textLimitOf,
+  type ApproveDraftInput,
+  type RejectDraftInput,
+  type RescheduleDraftInput,
+  type ReviseDraftInput,
+} from './draft.js';

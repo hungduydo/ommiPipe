@@ -16,6 +16,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `apps/api`: the review API (nuoikenh#104, #63 slice B, design #63 §1–§3), behind the service token with the
+  owner from `X-Actor`. Each action is one transaction with the draft row locked, so two approvals of one
+  revision make one state change and one audit row.
+  - `POST /drafts/:id/approve {revision}`: `awaiting_review → scheduled`. A revision that is not the current one
+    is 409 `stale_revision`; the approved revision again is 200 with `changed: false` and writes nothing.
+  - `POST /drafts/:id/revisions {body, media_item_ids}`: revision n+1 with the text replaced (the rest of the
+    body is kept), the approval cleared, and a scheduled draft of a `review_first` channel back in
+    `awaiting_review`; its pending dispatch job is cancelled. The text must fit the platform (Facebook 63,206,
+    Threads 500 code points, design #76), and media items must be `valid` (none can be until #37 B). 201.
+  - `POST /drafts/:id/reject {revision, reason}`: `rejected`, final; the reason is kept on `review_decisions`.
+  - `POST /drafts/:id/reschedule {slot_at}`: a `missed` draft back in review at a free future slot; 409 for a
+    past or taken slot.
+  - 404 for an unknown draft, 422 for a body that is not valid (nothing is written), 409 for a state or
+    revision that does not allow the action. Every action writes `review_decisions` and `audit_log`.
+- `packages/db`: migration `0014_draft_review_api`. `review_decisions.reason` (required for a reject, and only
+  then); `app` may update `channel_drafts.slot_at`, and `channel_drafts_guard` allows a new slot only with
+  `missed → awaiting_review` and a future time. The guard's audit row now records a slot move, and an edit
+  that keeps the status writes one too. (nuoikenh#104)
+- `packages/domain`: the review API's request schemas, `PLATFORM_TEXT_LIMITS`, `textLength` (code points) and
+  `canonicalJson` (the body hashed into `body_sha256`). (nuoikenh#104)
+
 - `apps/api`: `POST /channels/:id/activate` (design #61 §1, §4), behind the service token. A channel in `setup`
   becomes `active`, with `nurtured_from` = today in its time zone and a `channel.activate` audit row, only when
   every check passes. Otherwise it is 422 `activation_refused` with every reason at once: `token_missing` (no

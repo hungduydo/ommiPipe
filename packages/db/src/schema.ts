@@ -605,9 +605,12 @@ export const reviewDecisions = pgTable(
     decision: text('decision').$type<'approve' | 'reject' | 'edit'>().notNull(),
     decidedBy: uuid('decided_by').notNull(),
     decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The owner's words for a reject (required, nuoikenh#104); null for approve and edit. */
+    reason: text('reason'),
   },
   (t) => [
     check('review_decisions_decision_known', sql`decision IN ('approve', 'reject', 'edit')`),
+    check('review_decisions_reject_reason', sql`(decision = 'reject') = (reason IS NOT NULL AND reason ~ '\\S')`),
     foreignKey({ name: 'review_decisions_draft_same_channel_fk', columns: [t.channelId, t.draftId], foreignColumns: [channelDrafts.channelId, channelDrafts.id] }),
     foreignKey({ name: 'review_decisions_revision_fk', columns: [t.draftId, t.revision], foreignColumns: [draftRevisions.draftId, draftRevisions.revision] }),
   ],

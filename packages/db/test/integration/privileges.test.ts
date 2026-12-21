@@ -16,6 +16,8 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channel_drafts.approved_revision UPDATE',
   'channel_drafts.current_revision UPDATE',
   'channel_drafts.hold_reason UPDATE',
+  // Reschedule only (nuoikenh#104): channel_drafts_guard allows a new slot_at only for missed → awaiting_review.
+  'channel_drafts.slot_at UPDATE',
   'channel_drafts.status UPDATE',
   // Channel settings and activation (#61). Not platform or account, and not review_mode: that switch
   // goes only through set_review_mode() (#63), with its channel_mode_changes row (D28, ADR-017).
