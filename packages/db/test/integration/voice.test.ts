@@ -294,7 +294,11 @@ describe('voice profiles (nuoikenh#92)', () => {
       const ccv = (await db.pool.query<{ id: string }>(`insert into core_content_versions (core_content_id, version, brief, policy_version) values ($1, 1, '{"claims": []}', 'p1') returning id`, [core])).rows[0]!.id;
       return (
         await db.pool.query<{ id: string }>(
-          `insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status) values ($1, $2, 'post', now() + interval '1 day', 'drafting') returning id`,
+          // Every draft sits in a schedule slot (channel_drafts_slot_fk, nuoikenh#85).
+          `with s as (insert into schedule_slots (channel_id, kind, slot_at, local_day)
+                      values ($1::uuid, 'post', now() + interval '1 day', current_date + 1) returning slot_at)
+           insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status)
+           select $1::uuid, $2::uuid, 'post', s.slot_at, 'drafting' from s returning id`,
           [channelId, ccv],
         )
       ).rows[0]!.id;
