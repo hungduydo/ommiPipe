@@ -21,11 +21,13 @@ import {
   pgTable,
   pgView,
   primaryKey,
+  real,
   text,
   timestamp,
   unique,
   uniqueIndex,
   uuid,
+  vector,
 } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
@@ -910,3 +912,156 @@ export const scheduleRuns = pgTable(
     notBlank('schedule_runs_reason_not_blank', 'reason', true),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Sourcing (nuoikenh#93, slice A of design #62 §3). Team level, per niche and language. Discovery,
+// dedupe and topic selection (slices B–D) write these; the app never deletes a row. `sources`, the
+// table a claim cites, is above (#73).
+// ---------------------------------------------------------------------------------------------
+
+/** The languages the MVP sources in: `SUPPORTED_LANGUAGES` of the channel setup (D30, design #61). */
+export const SOURCING_LANGUAGES = ['en'] as const;
+const isSourcingLanguage = (name: string) => check(name, sql.raw(`language IN (${SOURCING_LANGUAGES.map((l) => `'${l}'`).join(', ')})`));
+const oneOf = (name: string, column: string, values: readonly string[]) =>
+  check(name, sql.raw(`${column} IN (${values.map((v) => `'${v}'`).join(', ')})`));
+
+export const SOURCE_KINDS = ['rss', 'sitemap', 'serp_query', 'site'] as const;
+export const SOURCE_TYPES = ['news', 'reference', 'data', 'other'] as const;
+export const CANDIDATE_STATUSES = ['eligible', 'rejected'] as const;
+export const REJECT_REASONS = ['wrong_language', 'stale', 'fetch_failed', 'unverifiable', 'off_niche', 'duplicate'] as const;
+export const TOPIC_STATUSES = ['selected', 'skipped'] as const;
+export const GAP_REASONS = ['no_candidates', 'all_stale', 'all_wrong_language', 'all_unverifiable', 'no_fresh_topic'] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+export type GapReason = (typeof GAP_REASONS)[number];
+
+/** bge-m3 embeddings (#48). */
+export const EMBEDDING_DIMENSIONS = 1024;
+
+/** The owner's list of places to look, per niche and language; varied types, news is one of several (D26). */
+export const sourceRegistry = pgTable(
+  'source_registry',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nicheId: uuid('niche_id')
+      .notNull()
+      .references(() => niches.id),
+    language: text('language').notNull(),
+    kind: text('kind').$type<(typeof SOURCE_KINDS)[number]>().notNull(),
+    /** A feed or sitemap URL, a search query or a site root. */
+    locator: text('locator').notNull(),
+    sourceType: text('source_type').$type<(typeof SOURCE_TYPES)[number]>().notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    /** `system` or the owner's id. */
+    addedBy: text('added_by').notNull(),
+    lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('source_registry_niche_language_kind_locator_unique').on(t.nicheId, t.language, t.kind, t.locator),
+    isSourcingLanguage('source_registry_language_supported'),
+    oneOf('source_registry_kind_known', 'kind', SOURCE_KINDS),
+    oneOf('source_registry_source_type_known', 'source_type', SOURCE_TYPES),
+    notBlank('source_registry_locator_not_blank', 'locator'),
+    notBlank('source_registry_added_by_not_blank', 'added_by'),
+    notBlank('source_registry_last_error_not_blank', 'last_error', true),
+  ],
+);
+
+/**
+ * A page found by discovery, eligible or rejected with its reason. The text is kept in object storage
+ * for claim checking; media found on the page is never stored as an asset (D1), so nothing here points
+ * at `assets`.
+ */
+export const sourceCandidates = pgTable(
+  'source_candidates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    registryId: uuid('registry_id')
+      .notNull()
+      .references(() => sourceRegistry.id),
+    /** Canonical form (design #62 §5); `url_sha256` must be its hash, as on `sources`. */
+    url: text('url').notNull(),
+    urlSha256: bytea('url_sha256').notNull(),
+    contentSha256: bytea('content_sha256'),
+    title: text('title'),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+    detectedLanguage: text('detected_language'),
+    langConfidence: real('lang_confidence'),
+    /** Object storage key of the extracted text. */
+    textRef: text('text_ref'),
+    embedding: vector('embedding', { dimensions: EMBEDDING_DIMENSIONS }),
+    status: text('status').$type<(typeof CANDIDATE_STATUSES)[number]>().notNull(),
+    rejectReason: text('reject_reason').$type<RejectReason>(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('source_candidates_url_sha256_unique').on(t.urlSha256),
+    notBlank('source_candidates_url_not_blank', 'url'),
+    check('source_candidates_url_sha256_matches_url', sql`url_sha256 = sha256(convert_to(url, 'UTF8'))`),
+    isSha256('source_candidates_content_sha256_length', 'content_sha256'),
+    notBlank('source_candidates_title_not_blank', 'title', true),
+    check('source_candidates_detected_language_tag', sql.raw(`detected_language IS NULL OR detected_language ~ '${LANGUAGE_TAG}'`)),
+    check('source_candidates_lang_confidence_range', sql`lang_confidence IS NULL OR (lang_confidence >= 0 AND lang_confidence <= 1)`),
+    notBlank('source_candidates_text_ref_not_blank', 'text_ref', true),
+    oneOf('source_candidates_status_known', 'status', CANDIDATE_STATUSES),
+    check('source_candidates_reject_reason_known', sql.raw(`reject_reason IS NULL OR reject_reason IN (${REJECT_REASONS.map((r) => `'${r}'`).join(', ')})`)),
+    check('source_candidates_reason_iff_rejected', sql`(status = 'rejected') = (reject_reason IS NOT NULL)`),
+    index('source_candidates_registry_idx').on(t.registryId),
+    index('source_candidates_embedding_hnsw').using('hnsw', t.embedding.op('vector_cosine_ops')),
+  ],
+);
+
+/** A cluster of candidates about one development, per niche, language and day. */
+export const topics = pgTable(
+  'topics',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nicheId: uuid('niche_id')
+      .notNull()
+      .references(() => niches.id),
+    language: text('language').notNull(),
+    topicDate: date('topic_date').notNull(),
+    title: text('title').notNull(),
+    candidateIds: uuid('candidate_ids').array().notNull(),
+    centroid: vector('centroid', { dimensions: EMBEDDING_DIMENSIONS }),
+    status: text('status').$type<(typeof TOPIC_STATUSES)[number]>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('topics_niche_language_date_title_unique').on(t.nicheId, t.language, t.topicDate, t.title),
+    /** One selected topic per niche, language and day in the MVP (design #62 §3). */
+    uniqueIndex('topics_one_selected_per_day').on(t.nicheId, t.language, t.topicDate).where(sql`status = 'selected'`),
+    isSourcingLanguage('topics_language_supported'),
+    notBlank('topics_title_not_blank', 'title'),
+    check('topics_candidate_ids_present', sql`cardinality(candidate_ids) > 0 AND array_position(candidate_ids, NULL) IS NULL`),
+    oneOf('topics_status_known', 'status', TOPIC_STATUSES),
+  ],
+);
+
+/** An empty slot: no fresh, verifiable topic. Shown on the owner's queue as "no topic today". */
+export const coverageGaps = pgTable(
+  'coverage_gaps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nicheId: uuid('niche_id')
+      .notNull()
+      .references(() => niches.id),
+    language: text('language').notNull(),
+    day: date('day').notNull(),
+    /** Set when the gap is one channel's (channel history, design #62 §5); null for the whole niche. */
+    channelId: uuid('channel_id').references(() => channels.id),
+    reason: text('reason').$type<GapReason>().notNull(),
+    /** What was found, by reject reason, for the owner. */
+    counts: jsonb('counts').notNull().default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    isSourcingLanguage('coverage_gaps_language_supported'),
+    oneOf('coverage_gaps_reason_known', 'reason', GAP_REASONS),
+    check('coverage_gaps_counts_object', sql`jsonb_typeof(counts) = 'object'`),
+    index('coverage_gaps_niche_day_idx').on(t.nicheId, t.language, t.day),
+  ],
+);
+

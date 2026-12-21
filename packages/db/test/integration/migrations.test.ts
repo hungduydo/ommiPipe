@@ -14,6 +14,7 @@ const SCHEMA_SNAPSHOT = `
   union all
   select 'function ' || p.oid::regprocedure || ' ' || md5(pg_get_functiondef(p.oid))
     from pg_proc p where p.pronamespace = 'public'::regnamespace
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
   union all
   select 'grant ' || table_name || ' ' || grantee || ' ' || privilege_type
     from information_schema.role_table_grants where table_schema = 'public' and grantee = 'app'
@@ -44,7 +45,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the 28 tables, the view and the nineteen functions on an empty database', async () => {
+  it('create the 32 tables, the view and the nineteen functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -62,6 +63,7 @@ describe('migrations', () => {
       { table_name: 'core_content_versions', table_type: 'BASE TABLE' },
       { table_name: 'core_contents', table_type: 'BASE TABLE' },
       { table_name: 'cost_ledger', table_type: 'BASE TABLE' },
+      { table_name: 'coverage_gaps', table_type: 'BASE TABLE' },
       { table_name: 'draft_revisions', table_type: 'BASE TABLE' },
       { table_name: 'legal_holds', table_type: 'BASE TABLE' },
       { table_name: 'niches', table_type: 'BASE TABLE' },
@@ -78,11 +80,19 @@ describe('migrations', () => {
       { table_name: 'schedule_replans', table_type: 'BASE TABLE' },
       { table_name: 'schedule_runs', table_type: 'BASE TABLE' },
       { table_name: 'schedule_slots', table_type: 'BASE TABLE' },
+      { table_name: 'source_candidates', table_type: 'BASE TABLE' },
+      { table_name: 'source_registry', table_type: 'BASE TABLE' },
       { table_name: 'sources', table_type: 'BASE TABLE' },
+      { table_name: 'topics', table_type: 'BASE TABLE' },
     ]);
     const functions = await db.pool.query<{ name: string; secdef: boolean }>(
-      `select proname as name, prosecdef as secdef from pg_proc where pronamespace = 'public'::regnamespace order by 1`,
+      // pgvector's own functions (nuoikenh#93) are members of the extension, not ours.
+      `select proname as name, prosecdef as secdef from pg_proc p where pronamespace = 'public'::regnamespace
+         and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+       order by 1`,
     );
+    const extensions = await db.pool.query(`select extname, extnamespace::regnamespace::text as schema from pg_extension where extname = 'vector'`);
+    expect(extensions.rows).toEqual([{ extname: 'vector', schema: 'public' }]);
     expect(functions.rows).toEqual([
       { name: 'channel_periods_append_only', secdef: false },
       { name: 'channel_periods_follow', secdef: true },
@@ -129,6 +139,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 11 });
+    expect(applied.rows[0]).toEqual({ n: 12 });
   });
 });

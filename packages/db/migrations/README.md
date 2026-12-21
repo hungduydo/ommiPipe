@@ -61,3 +61,12 @@ inserts only. Every draft sits in a slot (`channel_drafts_slot_fk`). A change of
 the `SECURITY DEFINER` trigger `channels_prune_slots`: `prune_empty_slots()` removes the future slots that hold no
 draft and queues the channel in `schedule_replans`, which the next sweep refills and clears (`app` may delete there
 only).
+
+`0011_sourcing` (nuoikenh#93, design #62 §3) creates the `vector` extension (pgvector, hand-written above the
+generated part) and the sourcing tables, per niche and language (MVP: `en` only, by CHECK):
+- `source_registry`: the owner's list of feeds, sitemaps, queries and sites;
+- `source_candidates`: unique by URL hash; a rejected row has a known reason and an eligible one none; a
+  1024-dimension embedding with an HNSW cosine index; nothing points at `assets` (D1);
+- `topics`: at most one `selected` per niche, language and day, by a partial unique index;
+- `coverage_gaps`.
+`app` reads and inserts them, updates only the listed columns, and never deletes.
