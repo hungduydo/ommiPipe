@@ -207,3 +207,64 @@ export async function recordChannelConnected(
     [actor.id, input.channelId, input.platform, input.created],
   );
 }
+
+/** The non-secret token columns activation reads (nuoikenh#91). */
+export interface ActivationTokenRow {
+  scopes: string[];
+  lastCheckOk: boolean | null;
+  expiresAt: Date | null;
+}
+
+/** The channel's token as activation sees it; undefined when the channel has no token row. */
+export async function getActivationToken(db: SqlClient, channelId: string): Promise<ActivationTokenRow | undefined> {
+  const { rows } = await db.query<ActivationTokenRow>(
+    `select scopes, last_check_ok as "lastCheckOk", expires_at as "expiresAt" from channel_tokens where channel_id = $1`,
+    [channelId],
+  );
+  return rows[0];
+}
+
+/**
+ * Activates a channel (nuoikenh#91, design #61 §1): `setup` → `active`, `nurtured_from` = the day of
+ * `now` in the channel's zone, and one `channel.activate` audit row, in one statement. The update holds
+ * only while the checks the caller ran still hold: the channel is still in `setup` on one of `platforms`
+ * with one of `languages`, and its token is usable (not failed, not expired) and holds every scope in
+ * `scopes`. Returns undefined when nothing changed, so the caller looks again rather than activating a
+ * channel whose token was revoked in between.
+ *
+ * The status change fires `prune_empty_slots()` (#85), which queues a re-plan, so the next
+ * `schedule.plan` sweep creates the slots of the 7-day window. Nothing here creates slots or jobs.
+ */
+export async function activateChannel(
+  db: SqlClient,
+  input: { channelId: string; now: Date; platforms: readonly string[]; languages: readonly string[]; scopes: readonly string[] },
+  actor: Actor,
+): Promise<ChannelSettings | undefined> {
+  const { rows } = await db.query<ChannelSettings>(
+    `with changed as (
+       update channels c
+          set status = 'active', nurtured_from = ($2::timestamptz at time zone c.timezone)::date
+        where c.id = $1
+          and c.status = 'setup'
+          and c.platform::text = any($3::text[])
+          and c.language = any($4::text[])
+          and exists (
+            select 1 from channel_tokens t
+             where t.channel_id = c.id
+               and t.last_check_ok is not false
+               and (t.expires_at is null or t.expires_at > $2::timestamptz)
+               and t.scopes @> $5::text[]
+          )
+       returning c.*
+     ),
+     audit as (
+       insert into audit_log (actor_kind, actor, action, subject_type, subject_id, channel_id, details)
+       select 'owner', $6, 'channel.activate', 'channel', id::text, id,
+              jsonb_build_object('platform', platform, 'nurtured_from', nurtured_from)
+         from changed
+     )
+     select ${CHANNEL_COLUMNS} from changed`,
+    [input.channelId, input.now, [...input.platforms], [...input.languages], [...input.scopes], actor.id],
+  );
+  return rows[0];
+}

@@ -3,6 +3,20 @@
  * publishing, metrics): types, zod schemas and pure functions. See 10-architecture/architecture.md §3.
  */
 export {
+  ACTIVATION_SCOPES,
+  activationReasons,
+  DRY_RUN_PLATFORMS,
+  isMvpPlatform,
+  isUsableToken,
+  MVP_PLATFORMS,
+  publishModeOf,
+  type ActivationInput,
+  type ActivationReason,
+  type ActivationToken,
+  type MvpPlatform,
+  type PublishMode,
+} from './activation.js';
+export {
   channelSettingsPatchSchema,
   LANGUAGE_TAG,
   nicheCreateSchema,
