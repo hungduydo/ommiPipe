@@ -66,11 +66,21 @@ describe('review queue slice A (nuoikenh#94)', () => {
    * A draft of `revisions` revisions, walked through `path` (allowed transitions only) as app_rw. The step
    * awaiting_review → scheduled approves the current revision in the same update, as the approve action does.
    */
+  /** Every draft sits in a schedule slot (channel_drafts_slot_fk, nuoikenh#85): the next free hour, slot made first. */
+  const nextSlot = async (channelId: string) => {
+    const at = new Date((slot += 3_600_000));
+    await db.pool.query(
+      `insert into schedule_slots (channel_id, kind, slot_at, local_day) values ($1, 'post', $2, ($2::timestamptz at time zone 'UTC')::date)`,
+      [channelId, at],
+    );
+    return at;
+  };
   const draft = async (c: { id: string; ccv: string }, path: string[] = [], opts: { revisions?: number; approved?: number } = {}) => {
+    const at = await nextSlot(c.id);
     const id = (
       await db.pool.query<{ id: string }>(
         `insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status) values ($1, $2, 'post', $3, 'drafting') returning id`,
-        [c.id, c.ccv, new Date((slot += 3_600_000))],
+        [c.id, c.ccv, at],
       )
     ).rows[0]!.id;
     const revisions = opts.revisions ?? 1;
@@ -394,11 +404,13 @@ describe('review queue slice A (nuoikenh#94)', () => {
 
   describe('a new draft (TL, review of #94)', () => {
     const STARTS = { code: CHECK, constraint: 'channel_drafts_starts_drafting' };
-    const insert = (client: { query: typeof app.query }, c: { id: string; ccv: string }, status: string, approved: number | null = null) =>
-      client.query(
+    const insert = async (client: { query: typeof app.query }, c: { id: string; ccv: string }, status: string, approved: number | null = null) => {
+      const at = await nextSlot(c.id);
+      return client.query(
         `insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status, approved_revision) values ($1, $2, 'post', $3, $4, $5) returning id`,
-        [c.id, c.ccv, new Date((slot += 3_600_000)), status, approved],
+        [c.id, c.ccv, at, status, approved],
       );
+    };
 
     it('starts in drafting with no approved revision, for app and the owner', async () => {
       const c = await channel('auto_publish');
