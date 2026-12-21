@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { facebookProvider, threadsProvider } from '@nuoikenh/adapters';
 import { FakeMeta } from '@nuoikenh/adapters/testing';
-import { createPool, fetchToken, parseTokenKey } from '@nuoikenh/db';
+import { createPool, fetchToken, holdDispatchForToken, markTokenFailed, parseTokenKey } from '@nuoikenh/db';
 import { createTestDatabase, type TestDatabase } from '@nuoikenh/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
@@ -166,6 +166,52 @@ describe('Meta OAuth connect (nuoikenh#86)', () => {
       expect(channel).toMatchObject({ id: firstChannels[0]!.id, nicheId, displayName: 'A', created: false });
       expect(await rowsFor(a)).toEqual({ channels: 1, tokens: 1 });
       await expect(fetchToken(connector, channel!.id, [kek])).resolves.toMatchObject({ token: meta.tokenOf(a) });
+    });
+
+    it('reconnecting releases the token holds under the review rule (TL ruling on #94)', async () => {
+      const page = pageId();
+      const first = await connect('facebook', await niche(), meta.facebookLogin({ scopes: FB_SCOPES, pages: [{ id: page, name: 'P' }] }));
+      const channelId = first.json<{ channels: Array<{ id: string }> }>().channels[0]!.id;
+      const ccv = await db.pool.query<{ id: string }>(
+        `with c as (insert into core_contents (niche_id, language, topic_id) select niche_id, 'en', gen_random_uuid() from channels where id = $1 returning id)
+         insert into core_content_versions (core_content_id, version, brief, policy_version) select id, 1, '{"claims": []}', 'p1' from c returning id`,
+        [channelId],
+      );
+      // Two scheduled drafts on this review_first channel: one approved in review, one scheduled during a
+      // spell of auto_publish and never approved. Each sits in its slot (#85) and starts in drafting (#94).
+      const draft = async (hours: number, path: string[], mode?: 'auto_publish') => {
+        const { rows } = await db.pool.query<{ id: string }>(
+          `with s as (insert into schedule_slots (channel_id, kind, slot_at, local_day)
+                      values ($1::uuid, 'post', now() + make_interval(hours => $3::int), current_date) returning slot_at)
+           insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status)
+           select $1::uuid, $2::uuid, 'post', s.slot_at, 'drafting' from s returning id`,
+          [channelId, ccv.rows[0]!.id, hours],
+        );
+        const id = rows[0]!.id;
+        await db.pool.query(
+          `insert into draft_revisions (channel_id, draft_id, revision, body, body_sha256, created_by) values ($1, $2, 1, '{"text": "b"}', $3, 'system')`,
+          [channelId, id, randomBytes(32)],
+        );
+        if (mode) await db.pool.query(`update channels set review_mode = $2 where id = $1`, [channelId, mode]);
+        for (const status of path) {
+          const approve = status === 'scheduled' && !mode ? ', approved_revision = current_revision' : '';
+          await db.pool.query(`update channel_drafts set status = $2${approve} where id = $1`, [id, status]);
+        }
+        if (mode) await db.pool.query(`update channels set review_mode = 'review_first' where id = $1`, [channelId]);
+        return id;
+      };
+      const approved = await draft(1, ['awaiting_review', 'scheduled']);
+      const unapproved = await draft(2, ['scheduled'], 'auto_publish');
+      await markTokenFailed(connector, channelId, 'token_invalid');
+      await expect(holdDispatchForToken(connector, channelId)).resolves.toBe(2);
+
+      const again = await connect('facebook', await niche(), meta.facebookLogin({ scopes: FB_SCOPES, pages: [{ id: page, name: 'P' }] }));
+      expect(again.statusCode).toBe(200);
+      const states = await db.pool.query(`select id, status, hold_reason from channel_drafts where channel_id = $1`, [channelId]);
+      expect(Object.fromEntries(states.rows.map((d) => [d.id, [d.status, d.hold_reason]]))).toEqual({
+        [approved]: ['scheduled', null],
+        [unapproved]: ['awaiting_review', null],
+      });
     });
 
     it('fewer scopes than required: 422 with one scope_missing reason per scope, and nothing is stored', async () => {

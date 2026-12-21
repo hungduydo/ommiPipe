@@ -45,7 +45,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the 34 tables, the view and the twenty-two functions on an empty database', async () => {
+  it('create the 35 tables, the view and the twenty-four functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -65,6 +65,7 @@ describe('migrations', () => {
       { table_name: 'cost_ledger', table_type: 'BASE TABLE' },
       { table_name: 'coverage_gaps', table_type: 'BASE TABLE' },
       { table_name: 'draft_revisions', table_type: 'BASE TABLE' },
+      { table_name: 'draft_transitions', table_type: 'BASE TABLE' },
       { table_name: 'legal_holds', table_type: 'BASE TABLE' },
       { table_name: 'niches', table_type: 'BASE TABLE' },
       { table_name: 'oauth_state_uses', table_type: 'BASE TABLE' },
@@ -98,6 +99,8 @@ describe('migrations', () => {
     expect(functions.rows).toEqual([
       // nuoikenh#92: the only way to approve, with the owner's rights (TL ruling).
       { name: 'approve_voice_profile', secdef: true },
+      // nuoikenh#94: both read and write tables the caller may not; search_path pinned (#84).
+      { name: 'channel_drafts_guard', secdef: true },
       { name: 'channel_periods_append_only', secdef: false },
       { name: 'channel_periods_follow', secdef: true },
       { name: 'channel_periods_no_truncate', secdef: false },
@@ -117,6 +120,7 @@ describe('migrations', () => {
       { name: 'revoke_consent', secdef: true },
       { name: 'rights_decisions_subject_exists', secdef: false },
       { name: 'set_policy', secdef: true },
+      { name: 'set_review_mode', secdef: true },
       { name: 'voice_profiles_guard', secdef: false },
       { name: 'voice_rows_kept', secdef: false },
     ]);
@@ -145,6 +149,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 13 });
+    expect(applied.rows[0]).toEqual({ n: 14 });
   });
 });

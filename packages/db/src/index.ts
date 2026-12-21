@@ -68,6 +68,7 @@ export {
   markTokenFailed,
   markTokenOk,
   parseTokenKey,
+  releaseTokenHolds,
   storeToken,
   TokenDecryptError,
   TokenKeyError,
@@ -99,3 +100,15 @@ export {
   VoiceProfileNotFoundError,
   type VoiceProfileRow,
 } from './voice.js';
+export {
+  ChannelNotFoundError,
+  dispatchSingletonKey,
+  PUBLISH_DISPATCH_QUEUE,
+  ReviewModeUnchangedError,
+  setReviewMode,
+  type ModeActor,
+  type ReviewMode,
+  type ReviewModeResult,
+  type ReviewModeSwitch,
+  type TransactionalDb,
+} from './review.js';

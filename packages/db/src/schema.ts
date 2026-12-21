@@ -580,6 +580,20 @@ export const draftRevisions = pgTable(
   ],
 );
 
+/**
+ * The draft state machine (nuoikenh#94, design #63 §1): the only status changes a draft may make. The
+ * `channel_drafts_guard` trigger refuses every other pair, for every role. `rejected` has no outgoing
+ * pair, so nothing brings a rejected draft back. Seeded by the migration; the app only reads it.
+ */
+export const draftTransitions = pgTable(
+  'draft_transitions',
+  {
+    fromStatus: draftStatus('from_status').notNull(),
+    toStatus: draftStatus('to_status').notNull(),
+  },
+  (t) => [primaryKey({ name: 'draft_transitions_pkey', columns: [t.fromStatus, t.toStatus] })],
+);
+
 /** Append-only. A decision names a revision that exists, of a draft of the same channel. */
 export const reviewDecisions = pgTable(
   'review_decisions',

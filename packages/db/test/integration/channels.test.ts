@@ -300,9 +300,14 @@ describe('channels, core content and drafts (nuoikenh#74)', () => {
 
     it('keep the approved revision between 1 and the current one, and revisions unique', async () => {
       const [c, ccv] = [await channel(), await coreVersion()];
-      await expect(draft(c.id, ccv.id, { approved_revision: 2 })).rejects.toMatchObject({ code: CHECK, constraint: 'channel_drafts_approved_revision_range' });
+      // A new draft has no approved revision at all (#94's insert guard); the range applies to updates.
+      await expect(draft(c.id, ccv.id, { approved_revision: 1 })).rejects.toMatchObject({ code: CHECK, constraint: 'channel_drafts_starts_drafting' });
       await expect(draft(c.id, ccv.id, { current_revision: 0 })).rejects.toMatchObject({ code: CHECK });
       const d = await draft(c.id, ccv.id);
+      await expect(db.pool.query('update channel_drafts set approved_revision = 2 where id = $1', [d.id])).rejects.toMatchObject({
+        code: CHECK,
+        constraint: 'channel_drafts_approved_revision_range',
+      });
       await revision(d, 'one');
       await expect(revision(d, 'two')).rejects.toMatchObject({ code: UNIQUE, constraint: 'draft_revisions_draft_revision_unique' });
       await expect(revision(d, 'short hash', { revision: 2, body_sha256: randomBytes(16) })).rejects.toMatchObject({ code: CHECK, constraint: 'draft_revisions_body_sha256_length' });
@@ -341,6 +346,8 @@ describe('channels, core content and drafts (nuoikenh#74)', () => {
       await db.pool.query('update channel_drafts set current_revision = 2 where id = $1', [da.id]);
       await expect(revision(await draft(b.id, ccv.id), 'first wording')).resolves.toBeDefined();
       await expect(revision(await draft(b.id, ccv.id), 'second wording')).rejects.toMatchObject(COLLISION);
+      // Through review: the state machine (nuoikenh#94) has no drafting → rejected.
+      await db.pool.query(`update channel_drafts set status = 'awaiting_review' where id = $1`, [da.id]);
       await db.pool.query(`update channel_drafts set status = 'rejected' where id = $1`, [da.id]);
       await expect(revision(await draft(c.id, ccv.id), 'second wording')).resolves.toBeDefined();
     });

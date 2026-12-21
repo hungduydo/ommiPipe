@@ -75,7 +75,8 @@ describe('publish attempts, publications and events (nuoikenh#82)', () => {
       core_content_version_id: ccv.id,
       kind: 'post',
       slot_at: new Date((slot += 3_600_000)),
-      status: 'approved',
+      // A new draft starts in drafting (#94's insert guard); startAttempt does not read the draft's status.
+      status: 'drafting',
     });
     await insert('draft_revisions', { channel_id: channel.id, draft_id: draft.id, revision: 1, body: { text: body }, body_sha256: sha(body), created_by: 'system' });
     return { channelId: channel.id, draftId: draft.id, body };
@@ -252,7 +253,7 @@ describe('publish attempts, publications and events (nuoikenh#82)', () => {
       await rw.query(`update publish_attempts set outcome = 'succeeded', external_id = 'fb_real', finished_at = now() where id = $1`, [ok.id]);
       await expect(publication(ok, { external_id: 'fb_other' })).rejects.toMatchObject(SUCCEEDED_FK);
       const ccv = (await db.pool.query<{ ccv: string }>(`select core_content_version_id as ccv from channel_drafts where id = $1`, [ok.draftId])).rows[0]!.ccv;
-      const otherDraft = await insert('channel_drafts', { channel_id: ok.channelId, core_content_version_id: ccv, kind: 'post', slot_at: new Date((slot += 3_600_000)), status: 'approved' });
+      const otherDraft = await insert('channel_drafts', { channel_id: ok.channelId, core_content_version_id: ccv, kind: 'post', slot_at: new Date((slot += 3_600_000)), status: 'drafting' });
       await expect(publication(ok, { draft_id: otherDraft.id, external_id: 'fb_real' })).rejects.toMatchObject(SUCCEEDED_FK);
       await expect(publication(ok, { external_id: 'fb_real' })).resolves.toMatchObject({ attempt_id: ok.id });
     });

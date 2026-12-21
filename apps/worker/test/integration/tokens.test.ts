@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { facebookProvider, threadsProvider } from '@nuoikenh/adapters';
 import { FakeMeta } from '@nuoikenh/adapters/testing';
-import { channelAccess, createPool, fetchToken, parseTokenKey, storeToken } from '@nuoikenh/db';
+import { channelAccess, createPool, fetchToken, holdDispatchForToken, markTokenFailed, parseTokenKey, storeToken } from '@nuoikenh/db';
 import { createTestDatabase, type TestDatabase } from '@nuoikenh/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { checkTokens, refreshTokens, tokenJobs, type TokenJobDeps } from '../../src/jobs/tokens.js';
@@ -66,15 +66,27 @@ describe('token jobs (nuoikenh#86)', () => {
        insert into core_content_versions (core_content_id, version, brief, policy_version) select id, 1, '{"claims": []}', 'p1' from c returning id`,
       [channelId],
     );
-    for (const [i, status] of ['approved', 'scheduled', 'published'].entries()) {
-      await db.pool.query(
+    // A new draft starts in drafting (#94) and is walked to its state through the allowed transitions:
+    // two approved and scheduled, one published.
+    const paths = [['awaiting_review', 'scheduled'], ['awaiting_review', 'scheduled'], ['awaiting_review', 'scheduled', 'dispatching', 'published']];
+    for (const [i, path] of paths.entries()) {
+      const draft = await db.pool.query<{ id: string }>(
         // Every draft sits in a schedule slot (channel_drafts_slot_fk, nuoikenh#85).
         `with s as (insert into schedule_slots (channel_id, kind, slot_at, local_day)
                     values ($1::uuid, 'post', now() + make_interval(hours => $3::int), current_date) returning slot_at)
          insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status)
-         select $1::uuid, $2::uuid, 'post', s.slot_at, $4::draft_status from s`,
-        [channelId, ccv.rows[0]!.id, i + 1, status],
+         select $1::uuid, $2::uuid, 'post', s.slot_at, 'drafting' from s returning id`,
+        [channelId, ccv.rows[0]!.id, i + 1],
       );
+      const id = draft.rows[0]!.id;
+      await db.pool.query(
+        `insert into draft_revisions (channel_id, draft_id, revision, body, body_sha256, created_by) values ($1, $2, 1, '{"text": "b"}', $3, 'system')`,
+        [channelId, id, randomBytes(32)],
+      );
+      for (const status of path) {
+        const approve = status === 'scheduled' ? ', approved_revision = current_revision' : '';
+        await db.pool.query(`update channel_drafts set status = $2${approve} where id = $1`, [id, status]);
+      }
     }
   };
   const draftStates = async (channelId: string) =>
@@ -96,7 +108,30 @@ describe('token jobs (nuoikenh#86)', () => {
         { status: 'held', hold_reason: 'token' },
         { status: 'published', hold_reason: null },
       ]);
-      expect((await draftStates(good.channelId)).map((d) => d.status)).toEqual(['approved', 'scheduled', 'published']);
+      expect((await draftStates(good.channelId)).map((d) => d.status)).toEqual(['scheduled', 'scheduled', 'published']);
+    });
+
+    it('a valid token again releases the token holds, under the review rule (TL ruling on #94)', async () => {
+      const channel = await connected('facebook');
+      await drafts(channel.channelId);
+      // An earlier check failed (say Meta was answering 190 for a while) and held the scheduled drafts.
+      await markTokenFailed(connector, channel.channelId, 'token_invalid');
+      await expect(holdDispatchForToken(connector, channel.channelId)).resolves.toBe(2);
+
+      await expect(checkTokens(deps)).resolves.toMatchObject({ tokens: 1, ok: 1, failed: 0, held: 0 });
+      await expect(channelAccess(rw, channel.channelId)).resolves.toEqual({ access: 'ok', reason: null });
+      // The channel is review_first and both drafts were approved at their current revision: scheduled again.
+      expect(await draftStates(channel.channelId)).toEqual([
+        { status: 'scheduled', hold_reason: null },
+        { status: 'scheduled', hold_reason: null },
+        { status: 'published', hold_reason: null },
+      ]);
+      expect(lines.filter((l) => l.msg === 'token holds released').map((l) => l.extra)).toContainEqual({
+        channelId: channel.channelId,
+        platform: 'facebook',
+        scheduled: 2,
+        awaitingReview: 0,
+      });
     });
 
     it("an envelope copied from another channel: access missing, and the other channel's token is never used for it", async () => {
