@@ -6,7 +6,7 @@ import { PgBoss } from 'pg-boss';
 import { bossStorage } from './boss.js';
 import { createHealthServer, evaluateHealth, type Heartbeat } from './health.js';
 import { loadWorkerEnv } from './env.js';
-import { logErrorReportingState } from './error-reporting.js';
+import { logErrorReportingState, reportReconcileEscalation, watchBossErrors } from './error-reporting.js';
 import { RECONCILE_QUEUE, registerReconcile, unconfiguredLookup } from './jobs/reconcile.js';
 import { cronJobs, registerCronJobs } from './jobs/register.js';
 import { tokenJobs } from './jobs/tokens.js';
@@ -92,17 +92,14 @@ server.listen(env.HEALTH_PORT);
 
 // pg-boss keeps its own tables in the `pgboss` schema and migrates them on start (see bossStorage).
 const boss = new PgBoss({ connectionString: env.DATABASE_URL, ...bossStorage, max: 5, instanceName: `worker-${hostname()}` });
-boss.on('error', (error) => {
-  log('error', 'pg-boss error', { err: error.message });
-  Sentry.captureException(error);
-});
+watchBossErrors(boss, log);
 await boss.start();
 await registerCronJobs(boss, jobs, { db: pool, log }, () => new Date());
 await registerReconcile(boss, {
   pool,
   lookup: unconfiguredLookup,
   log,
-  report: (error, context) => Sentry.captureException(error, { tags: context }),
+  report: reportReconcileEscalation,
   delaysSeconds: env.RECONCILE_DELAYS_SECONDS,
   now: () => new Date(),
 });

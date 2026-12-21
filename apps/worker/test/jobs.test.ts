@@ -1,8 +1,11 @@
 import * as Sentry from '@sentry/node';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { logErrorReportingState } from '../src/error-reporting.js';
+import { EventEmitter } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { loadWorkerEnv } from '../src/env.js';
+import { logErrorReportingState, reportWorkerError, watchBossErrors } from '../src/error-reporting.js';
 import { cronJobs, registerCronJobs } from '../src/jobs/register.js';
 import { retentionAudit, retentionJobs, toCronJob, type RetentionJob } from '../src/jobs/retention.js';
 import type { CronJob, JobContext } from '../src/jobs/types.js';
@@ -79,7 +82,7 @@ describe('registerCronJobs', () => {
 
 describe('error reporting (nuoikenh#80, AC6)', () => {
   // A stub transport records what would be sent to Sentry; nothing leaves the machine.
-  const sent: Array<{ type: string; job?: string; message?: string }> = [];
+  const sent: Array<{ type: string; job?: string; source?: string; service?: string; message?: string }> = [];
   beforeAll(() => {
     Sentry.init({
       dsn: 'https://public@sentry.invalid/1',
@@ -88,7 +91,7 @@ describe('error reporting (nuoikenh#80, AC6)', () => {
         send: async (envelope) => {
           for (const [header, payload] of envelope[1]) {
             const event = payload as { tags?: Record<string, string>; exception?: { values?: Array<{ value?: string }> } };
-            sent.push({ type: String(header.type), job: event.tags?.job, message: event.exception?.values?.[0]?.value });
+            sent.push({ type: String(header.type), job: event.tags?.job, source: event.tags?.source, service: event.tags?.service, message: event.exception?.values?.[0]?.value });
           }
           return {};
         },
@@ -115,8 +118,33 @@ describe('error reporting (nuoikenh#80, AC6)', () => {
     await expect(handlers.get('retention.audit')!([{ id: 'j3' }])).rejects.toBe(refused);
     await Sentry.flush(2000);
 
-    expect(sent).toContainEqual({ type: 'event', job: 'retention.audit', message: refused.message });
+    expect(sent).toContainEqual({ type: 'event', job: 'retention.audit', source: undefined, service: 'worker', message: refused.message });
     expect(log).toHaveBeenCalledWith('error', 'job failed', { job: 'retention.audit', id: 'j3', err: refused.message });
+  });
+
+  it("a pg-boss 'error' event reaches reportWorkerError once: one Sentry event tagged source pg-boss, one log line (nuoikenh#97)", async () => {
+    const boss = new EventEmitter();
+    const log = vi.fn<Log>();
+    watchBossErrors(boss, log);
+    const before = sent.length;
+    boss.emit('error', new Error('connection terminated'));
+    await Sentry.flush(2000);
+    expect(sent.slice(before)).toEqual([{ type: 'event', job: undefined, source: 'pg-boss', service: 'worker', message: 'connection terminated' }]);
+    expect(log).toHaveBeenCalledExactlyOnceWith('error', 'pg-boss error', { source: 'pg-boss', err: 'connection terminated' });
+  });
+
+  it('reportWorkerError logs a non-Error value as text', () => {
+    const log = vi.fn<Log>();
+    reportWorkerError('supervisor', 'gone', log);
+    expect(log).toHaveBeenCalledExactlyOnceWith('error', 'supervisor error', { source: 'supervisor', err: 'gone' });
+  });
+
+  it('AC2: only error-reporting.ts calls Sentry.captureException or captureMessage; no exceptions (nuoikenh#97)', () => {
+    const src = join(import.meta.dirname, '..', 'src');
+    const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.(ts|tsx|js|mjs)$/.test(f));
+    expect(files.length).toBeGreaterThan(5);
+    const callers = files.filter((f) => /\bcapture(Exception|Message)\s*\(/.test(readFileSync(join(src, f), 'utf8'))).map((f) => relative(src, join(src, f)));
+    expect(callers).toEqual(['error-reporting.ts']);
   });
 
   it('logs once at start when no DSN is set, and stays quiet when reporting is on', () => {

@@ -1,14 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { confirmAttempt, createPool, getAttempt, startAttempt } from '@nuoikenh/db';
 import { createTestDatabase, type TestDatabase } from '@nuoikenh/db/testing';
+import * as Sentry from '@sentry/node';
 import { PgBoss, TestClock } from 'pg-boss';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { bossStorage } from '../../src/boss.js';
+import { reportReconcileEscalation } from '../../src/error-reporting.js';
 import {
   onAttemptUncertain,
   onDeletionUnclear,
   RECONCILE_QUEUE,
   registerReconcile,
+  runReconcileStep,
   type LookupResult,
   type PlatformLookup,
   type ReconcileDeps,
@@ -99,16 +102,15 @@ describe('publish.reconcile (nuoikenh#82)', () => {
     return startAttempt(rw, { draftId: draft.id, revision: 1, eligibilitySnapshot: { eligible: true } });
   };
 
-  const startWorker = async (lookup: PlatformLookup) => {
+  const startWorker = async (lookup: PlatformLookup, report: ReconcileDeps['report'] = vi.fn<ReconcileDeps['report']>()) => {
     // pg-boss sets start_after from the database clock, so the fake clock starts at real time.
     const clock = new TestClock(Date.now());
     const boss = new PgBoss({ connectionString: db.runtimeUrl, ...bossStorage, clock, instanceName: `reconcile-${randomUUID()}`, max: 3 });
     boss.on('error', (error) => console.error(error));
     await boss.start();
     bosses.push(boss);
-    const report = vi.fn<ReconcileDeps['report']>();
     await registerReconcile(boss, { pool: rw, lookup, log: quiet, report, delaysSeconds: delays, now: () => new Date(clock.now()) });
-    return { boss, clock, report };
+    return { boss, clock, report: report as ReturnType<typeof vi.fn<ReconcileDeps['report']>> };
   };
   /** Moves the fake clock past a step and waits for that step's job to finish. */
   const runStep = async (boss: PgBoss, clock: TestClock, key: string, seconds: number) => {
@@ -184,7 +186,8 @@ describe('publish.reconcile (nuoikenh#82)', () => {
     expect(after).toMatchObject({ outcome: 'uncertain' });
     expect(after?.escalatedAt?.getTime()).toBeGreaterThanOrEqual(timedOutAt + 3600_000);
     expect(report).toHaveBeenCalledTimes(1);
-    expect(report.mock.calls[0]![1]).toEqual({ job: RECONCILE_QUEUE, attemptId: attempt.id, channelId: attempt.channelId });
+    const [escalating] = await boss.findJobs(RECONCILE_QUEUE, { key: `attempt:${attempt.id}:2` });
+    expect(report.mock.calls[0]![1]).toEqual({ job: RECONCILE_QUEUE, attemptId: attempt.id, channelId: attempt.channelId, jobId: escalating!.id });
     const audit = await db.pool.query(`select details->>'reason' as reason from audit_log where action = 'attempt.escalated' and subject_id = $1`, [attempt.id]);
     expect(audit.rows).toEqual([{ reason: 'rate limited' }]);
   });
@@ -233,6 +236,92 @@ describe('publish.reconcile (nuoikenh#82)', () => {
       expect(await runStep(boss, clock, `deletion:${id}:2`, 3000)).toEqual({ unresolved: true });
       expect(report).toHaveBeenCalledTimes(1);
       expect(await deletedAt(id)).toBeNull();
+    });
+  });
+  describe('escalations reach Sentry through reportJobFailure (nuoikenh#97, AC1)', () => {
+    // A stub transport records what would be sent to Sentry; nothing leaves the machine.
+    type Sent = { tags: Record<string, string>; jobId?: string; message?: string };
+    const sent: Sent[] = [];
+    beforeAll(() => {
+      Sentry.init({
+        dsn: 'https://public@sentry.invalid/1',
+        defaultIntegrations: false,
+        transport: () => ({
+          send: async (envelope) => {
+            for (const [header, payload] of envelope[1]) {
+              if (header.type !== 'event') continue;
+              const event = payload as { tags?: Record<string, string>; extra?: { jobId?: string }; exception?: { values?: Array<{ value?: string }> } };
+              sent.push({ tags: event.tags ?? {}, jobId: event.extra?.jobId, message: event.exception?.values?.[0]?.value });
+            }
+            return {};
+          },
+          flush: async () => true,
+        }),
+      });
+    });
+    afterEach(() => {
+      sent.length = 0;
+    });
+    afterAll(async () => {
+      await Sentry.close();
+    });
+
+    it('an attempt still uncertain at +60 min: one report with the job, its pg-boss id and the attempt; a second run reports nothing more', async () => {
+      const unknown = { status: 'unknown', reason: 'rate limited' } as const;
+      const { lookup } = scripted([unknown, unknown, unknown, unknown]);
+      const { boss, clock } = await startWorker(lookup, reportReconcileEscalation);
+      const attempt = await pendingAttempt();
+      await onAttemptUncertain(boss, rw, { attemptId: attempt.id, error: { status: 504 } }, delays);
+      await runStep(boss, clock, `attempt:${attempt.id}:0`, 120);
+      await runStep(boss, clock, `attempt:${attempt.id}:1`, 480);
+      expect(await runStep(boss, clock, `attempt:${attempt.id}:2`, 3000)).toEqual({ escalated: true });
+      await Sentry.flush(2000);
+      const [escalating] = await boss.findJobs(RECONCILE_QUEUE, { key: `attempt:${attempt.id}:2` });
+      expect(sent).toEqual([
+        {
+          tags: { service: 'worker', job: RECONCILE_QUEUE, attemptId: attempt.id, channelId: attempt.channelId },
+          jobId: escalating!.id,
+          message: `publish attempt ${attempt.id} is still uncertain after reconciliation: rate limited`,
+        },
+      ]);
+      const escalatedAt = (await getAttempt(rw, attempt.id))?.escalatedAt;
+
+      // The last step again (a pg-boss retry): escalated_at is set once, so nothing is reported.
+      const again = await runReconcileStep(
+        { target: 'attempt', attemptId: attempt.id, step: 2 },
+        { pool: rw, lookup, log: quiet, report: reportReconcileEscalation, delaysSeconds: delays, now: () => new Date(clock.now() + 60_000) },
+      );
+      await Sentry.flush(2000);
+      expect(again).toEqual({ escalated: false });
+      expect(sent).toHaveLength(1);
+      const after = await getAttempt(rw, attempt.id);
+      expect(after).toMatchObject({ outcome: 'uncertain' });
+      expect(after?.escalatedAt).toEqual(escalatedAt);
+      const audit = await db.pool.query(`select count(*)::int as n from audit_log where action = 'attempt.escalated' and subject_id = $1`, [attempt.id]);
+      expect(audit.rows[0].n).toBe(1);
+    });
+
+    it('a deletion still unclear after the last step: one report with the job, its pg-boss id and the publication', async () => {
+      const unknown = { status: 'unknown', reason: 'still 403' } as const;
+      const { lookup } = scripted([], [unknown, unknown, unknown]);
+      const { boss, clock } = await startWorker(lookup, reportReconcileEscalation);
+      const attempt = await pendingAttempt();
+      await onAttemptUncertain(boss, rw, { attemptId: attempt.id, error: { status: 504 } }, []);
+      const { publicationId: id } = await confirmAttempt(rw, { attemptId: attempt.id, externalId: `fb_${randomUUID()}`, publishedAt: new Date(), actor: 'platform' });
+      await onDeletionUnclear(boss, rw, { publicationId: id, kind: 'observed_forbidden', observedAt: new Date(clock.now()) }, delays);
+      await runStep(boss, clock, `deletion:${id}:0`, 120);
+      await runStep(boss, clock, `deletion:${id}:1`, 480);
+      expect(await runStep(boss, clock, `deletion:${id}:2`, 3000)).toEqual({ unresolved: true });
+      await Sentry.flush(2000);
+      const [escalating] = await boss.findJobs(RECONCILE_QUEUE, { key: `deletion:${id}:2` });
+      expect(sent).toEqual([
+        {
+          tags: { service: 'worker', job: RECONCILE_QUEUE, publicationId: id, channelId: attempt.channelId },
+          jobId: escalating!.id,
+          message: `publication ${id}: deletion still unclear after reconciliation: still 403`,
+        },
+      ]);
+      expect((await db.pool.query(`select deleted_at from publications where id = $1`, [id])).rows[0].deleted_at).toBeNull();
     });
   });
 });

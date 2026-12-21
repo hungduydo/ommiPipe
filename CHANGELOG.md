@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+
+- `apps/worker`: the worker reports to Sentry in one way. Reconcile escalations (an attempt still `uncertain`, a
+  deletion still unclear) go through `reportJobFailure` with the job name, its pg-boss job id and the attempt or
+  publication id; pg-boss `error` events go through the new `reportWorkerError` with `source: pg-boss`. Every event
+  is tagged `service: worker`, and a test keeps `Sentry.captureException` and `captureMessage` inside
+  `error-reporting.ts`. (nuoikenh#97)
+
 ### Added
 
 - `apps/api`: `POST /channels/:id/activate` (design #61 §1, §4), behind the service token. A channel in `setup`
