@@ -51,7 +51,9 @@ afterEach(async () => {
 const ffmpegCalls = async () => (existsSync(ffmpegLog) ? (await readFile(ffmpegLog, 'utf8')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as string[]) : []);
 const inputsOf = (args: string[]) => args.filter((_, i) => args[i - 1] === '-i');
 
-describe('renderVideo (nuoikenh#99)', () => {
+// Each render spawns the stand-in ffmpeg and ffprobe about 20 times (pieces, probes, mux); under a full
+// turbo run that exceeds vitest's 5 s default, so the suite allows 30 s.
+describe('renderVideo (nuoikenh#99)', { timeout: 30_000 }, () => {
   it('renders every scene once, stitches, and stores the Short with its hash, spec and scene hashes', async () => {
     const payload = await ep01Payload();
     const out = await renderVideo(payload, deps);
