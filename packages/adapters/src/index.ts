@@ -15,3 +15,20 @@ export {
   type ThreadsConfig,
   type TokenCheck,
 } from './meta-oauth.js';
+// Sourcing (nuoikenh#103, design #62 §5, §7): feeds, sitemaps, search and pages for source.discover.
+export { canonicalLink, crawl4aiPageFetcher, CrawlerUnavailableError, markdownText, type Crawl4aiOptions, type FetchedPage, type PageFetcher } from './sourcing/crawl4ai.js';
+export {
+  HostRateLimiter,
+  MIN_HOST_INTERVAL_MS,
+  politeWeb,
+  RobotsDisallowedError,
+  RobotsGate,
+  systemClock,
+  type Clock,
+  type PoliteWebOptions,
+  type SourcingWeb,
+} from './sourcing/etiquette.js';
+export { parseFeed, parseSitemap, type ListedItem, type ParsedSitemap } from './sourcing/feeds.js';
+export { FetchError, fetchHttpClient, SOURCING_USER_AGENT, type FetchHttpOptions, type HttpClient, type HttpResponse } from './sourcing/http.js';
+export { chunkText, ELD_DATABASE, eldLanguageDetector, votingDetector, type LanguageDetector, type LanguageGuess } from './sourcing/language.js';
+export { noSearchProvider, SearchProviderError, type SearchProvider, type SearchResult } from './sourcing/serp.js';

@@ -112,3 +112,16 @@ export {
   type ReviewModeSwitch,
   type TransactionalDb,
 } from './review.js';
+export {
+  candidateUrlKnown,
+  getFreshnessWindows,
+  insertCandidate,
+  listDiscoverTargets,
+  listRegistrySources,
+  nicheExists,
+  recordRegistryError,
+  recordRegistryOk,
+  type FreshnessWindows,
+  type NewCandidate,
+  type RegistrySource,
+} from './sourcing.js';

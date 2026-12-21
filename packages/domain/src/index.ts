@@ -79,3 +79,21 @@ export {
   type VoiceProfileDraft,
   type VoiceProfileIssue,
 } from './voice.js';
+export {
+  canonicalUrl,
+  discoverInputSchema,
+  discoverOutputSchema,
+  freshnessKeyOf,
+  isFresh,
+  LANGUAGE_CONFIDENCE_MIN,
+  parsePublishedAt,
+  pickCanonical,
+  REJECT_REASONS,
+  SOURCE_KINDS,
+  SOURCE_TYPES,
+  type DiscoverInput,
+  type DiscoverOutput,
+  type RejectReason,
+  type SourceKind,
+  type SourceType,
+} from './sourcing.js';

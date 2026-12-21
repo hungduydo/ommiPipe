@@ -134,12 +134,14 @@ describe('migrations', () => {
       { key: 'collision.band_low', value: 0.6, version: 1 },
       { key: 'collision.same_platform', value: 0.84, version: 1 },
       { key: 'dedupe.source_near_duplicate', value: 0.88, version: 1 },
+      { key: 'freshness.news_days', value: 3, version: 1 },
+      { key: 'freshness.reference_days', value: 365, version: 1 },
       { key: 'history.channel_repeat', value: 0.84, version: 1 },
       { key: 'history.window_days', value: 90, version: 1 },
       { key: 'retention.audit_months', value: 24, version: 1 },
     ]);
     const logged = await db.pool.query(`select 1 from audit_log where action = 'policy.changed' and actor_kind = 'system'`);
-    expect(logged.rowCount).toBe(7);
+    expect(logged.rowCount).toBe(9);
   });
 
   it('change nothing when run again', async () => {
@@ -149,6 +151,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 14 });
+    expect(applied.rows[0]).toEqual({ n: 15 });
   });
 });

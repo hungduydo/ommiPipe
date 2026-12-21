@@ -16,6 +16,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `apps/worker`: the `source.discover` job (nuoikenh#103, #62 slice B, design #62 §2–§5). For one niche and
+  language it reads every enabled `source_registry` row (an RSS or Atom feed, a sitemap, a search query or a single
+  page), fetches each new item's page through the `crawl4ai` service, and stores it in `source_candidates` as
+  `eligible`, or `rejected` as `wrong_language`, `stale` or `fetch_failed`. It returns `{fetched, eligible,
+  rejected}`. `source.discover.sweep` queues one run per niche and language every 6 hours (UTC); a run already
+  queued or active is not doubled, and the queue never retries (`retryLimit: 0`). It is on when `CRAWL4AI_URL` is
+  set (Compose sets it, and the worker now waits for `crawl4ai` to be healthy). `serp_query` rows sit behind a `SearchProvider` interface with no provider yet
+  (`noSearchProvider`; choosing one is nuoikenh#106), so they record "search provider not configured".
+  - Every URL is canonicalised before it is hashed, stored or compared (`canonicalUrl`), and the page's redirect
+    target or same-site `rel=canonical` is what is stored (`pickCanonical`). A URL already stored is not
+    requested again.
+  - Language: the page text must be English at a confidence of 0.9 or more (ELD, `eld`, its `extrasmall`
+    database loaded once per process, by sentence-chunk vote). Nothing is translated.
+  - Freshness: `now − published_at ≤` the window of the source type, from the feed, the sitemap's
+    `news:publication_date` or the page's `article:published_time`. No date, or one more than an hour in the
+    future, is stale.
+  - Fetch etiquette: robots.txt is obeyed (RFC 9309), and a host gets at most one request every 2 seconds, robots.txt
+    and page fetches included. The User-Agent is `SOURCING_USER_AGENT` (default `nuoikenh-fetcher/1.0`), Crawl4AI's
+    page fetches included. No page media is stored.
+  - A page with no answer, HTTP 408, 429 or 5xx stores nothing and is tried again next run; other 4xx codes are
+    `fetch_failed`. A failing source, or one with such pages, records `last_error` on its row, and the others go
+    on; a working one sets `last_ok_at`.
+- `packages/db`: migration `0014_source_freshness` with the policy keys `freshness.news_days` (3, so exactly 72
+  hours; also for `other` sources) and `freshness.reference_days` (365; also for `data` sources). The sourcing
+  queries `listRegistrySources`, `insertCandidate`, `candidateUrlKnown`, `recordRegistryOk`/`Error`,
+  `listDiscoverTargets` and `getFreshnessWindows`. (nuoikenh#103)
+- `packages/domain`: `canonicalUrl`, `pickCanonical`, `isFresh`, `parsePublishedAt`, `freshnessKeyOf` and the
+  `source.discover` contract (`discoverInputSchema`, `discoverOutputSchema`). `packages/adapters`: feeds and
+  sitemaps, Crawl4AI, the `SearchProvider` interface, the language detector, robots.txt and the per-host spacing (`politeWeb`), and
+  a fixture web with a fake clock for tests (`@nuoikenh/adapters/testing`). (nuoikenh#103)
+
 - `apps/api`: `POST /channels/:id/activate` (design #61 §1, §4), behind the service token. A channel in `setup`
   becomes `active`, with `nurtured_from` = today in its time zone and a `channel.activate` audit row, only when
   every check passes. Otherwise it is 422 `activation_refused` with every reason at once: `token_missing` (no
