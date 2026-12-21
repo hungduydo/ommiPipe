@@ -75,9 +75,10 @@ packages/
   domain/     domain types, schemas and rules
   llm/        LLM provider abstraction and versioned prompts (ADR-005)
   adapters/   publishing adapters: Facebook Page, Threads, YouTube (ADR-018)
-  renderer/   the render.video job over packages/engine: zod contract, scene cache, ffmpeg stitch to the #51
-              spec, its image (engine Dockerfile.render, target renderer) and tools/render-docker.sh
-              (nuoikenh#99); render.still and the post templates follow (nuoikenh#100)
+  renderer/   the render jobs over packages/engine: render.video (zod contract, scene cache, ffmpeg stitch to
+              the #51 spec, nuoikenh#99) and render.still (post templates in templates/, 1080×1350 JPEG sRGB,
+              nuoikenh#100), the R2 store, its image (engine Dockerfile.render, target renderer) and
+              tools/render-docker.sh
   ui/         design tokens (tokens.json → tokens.css, tokens.ts) and shared Vue 3 components (D37)
   engine/     Canvas video engine (Remotion), imported with its history from pov-animation (ADR-020,
               nuoikenh#69); in the pnpm workspace since nuoikenh#99, golden frames in its pinned render image

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Golden-frame regression test for the Canvas engine.
 
-Renders a fixed list of frames (CASES) and compares them with the reference PNGs in
-tests/golden/. Any engine change that alters existing output shows up here.
+Renders a fixed list of frames (CASES) and the renderer's post templates (TEMPLATE_CASES, nuoikenh#100),
+and compares them with the reference PNGs in tests/golden/. Any engine or template change that alters
+existing output shows up here.
 
 The references are rendered in the pinned image (Dockerfile.render, linux/amd64), and that is where
 the test counts (nuoikenh#52):
@@ -16,7 +17,7 @@ build draws text differently, so a host run may report DIFF where the image does
 refuses to run outside the image.
 
 `golden.py --check DIR` compares PNGs rendered elsewhere, named like the cases, with the references
-(the renderer renders ep01's frames from its own bundle, nuoikenh#99).
+(the renderer renders ep01's frames and the post templates from its own bundles, nuoikenh#99 and #100).
 
 A frame passes when at most TOLERANCE of its pixels differ by more than THRESHOLD (0–255).
 """
@@ -50,6 +51,14 @@ CASES = [
     ('scenes/duong-di-khoi-da/03-dem-ben-song.json', 330, 0.5),
     ('scenes/duong-di-khoi-da/04-toan-canh-giza.json', 115, 0.5),
 ]
+# The renderer's post templates (nuoikenh#100, design #37 §2): (render.still payload, golden name). Each is
+# drawn at its full size from the templates bundle, with the engine's public/ for the fonts, as the
+# render.still job draws it before the JPEG encode. The long payload shows the longest quote still fits.
+TEMPLATES = '../renderer/templates/index.ts'
+TEMPLATE_CASES = [
+    ('../renderer/test/quote-card.payload.json', 'quote-card-v1.png'),
+    ('../renderer/test/quote-card-long.payload.json', 'quote-card-v1-long.png'),
+]
 # Two CanvasScene instances in one page (tests/compositions, nuoikenh#95): each half of the frame must equal
 # that scene rendered alone, pixel for pixel.
 PAIR = ('scenes/hapi-dem.json', 'scenes/side-actions.json', 60, 0.5)
@@ -66,7 +75,18 @@ def name(scene, frame, scale):
 
 def bundle(dest, entry='src/index.ts'):
     """One webpack bundle for every case (public/ included, so fonts load from disk)."""
-    subprocess.run(['npx', 'remotion', 'bundle', entry, f'--out-dir={dest}', '--log=error'], check=True)
+    subprocess.run(['npx', 'remotion', 'bundle', entry, f'--out-dir={dest}', f'--public-dir={os.path.abspath("public")}',
+                    '--log=error'], check=True)
+
+
+def template_props(payload, dest):
+    """The composition props the render.still job passes: the payload's data and look."""
+    with open(payload) as fh:
+        job = json.load(fh)
+    composition = f"{job['templateCodeId']}-v{job['templateVersion']}"
+    with open(dest, 'w') as fh:
+        json.dump({'data': job['data'], 'look': job['look']}, fh)
+    return composition
 
 
 def render(bundle_dir, scene, frame, scale, dest, composition='CanvasScene'):
@@ -165,14 +185,19 @@ def main(argv):
     with tempfile.TemporaryDirectory() as tmp:
         bundle_dir = os.path.join(tmp, 'bundle')
         bundle(bundle_dir)
-        for scene, frame, scale in CASES:
-            label = name(scene, frame, scale)
+        templates_dir = os.path.join(tmp, 'bundle-templates')
+        bundle(templates_dir, TEMPLATES)
+        jobs = [(bundle_dir, 'CanvasScene', scene, frame, scale, name(scene, frame, scale)) for scene, frame, scale in CASES]
+        for payload, label in TEMPLATE_CASES:
+            props = os.path.abspath(os.path.join(tmp, f'props-{label}.json'))
+            jobs.append((templates_dir, template_props(payload, props), props, 0, 1.0, label))
+        for where, composition, props, frame, scale, label in jobs:
             ref = os.path.join(GOLDEN, label)
             out = ref if update else os.path.join(tmp, label)
-            render(bundle_dir, scene, frame, scale, os.path.abspath(out))
+            render(where, props, frame, scale, os.path.abspath(out), composition)
             if repeat:
                 again = os.path.join(tmp, f'again-{label}')
-                render(bundle_dir, scene, frame, scale, os.path.abspath(again))
+                render(where, props, frame, scale, os.path.abspath(again), composition)
                 if not identical(out, again):
                     failed.append(f'{label}: two renders of the same commit differ (second kept at {keep(again, "again-" + label)})')
                     print(f'UNSTABLE {label}')

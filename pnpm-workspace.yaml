@@ -2,10 +2,12 @@ packages:
   - apps/*
   - packages/*
   - tools/*
-# Install scripts stay off: esbuild (drizzle-kit) uses its prebuilt platform package, and ssh2,
-# cpu-features and protobufjs (Testcontainers' Docker client) have pure-JS fallbacks.
+# Install scripts stay off: esbuild (drizzle-kit) and sharp (the renderer's JPEG, nuoikenh#100) use their
+# prebuilt platform packages, and ssh2, cpu-features and protobufjs (Testcontainers' Docker client) have
+# pure-JS fallbacks.
 allowBuilds:
   cpu-features: false
   esbuild: false
   protobufjs: false
+  sharp: false
   ssh2: false

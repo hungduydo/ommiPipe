@@ -52,6 +52,9 @@ RUN pnpm install --frozen-lockfile --filter nuoikenh-platform --filter @nuoikenh
 # The engine itself, for the golden test.
 FROM render-base AS golden
 COPY packages/engine/ packages/engine/
+# The renderer's post templates and their golden payloads (nuoikenh#100): the golden test draws them too.
+COPY packages/renderer/templates/ packages/renderer/templates/
+COPY packages/renderer/test/quote-card.payload.json packages/renderer/test/quote-card-long.payload.json packages/renderer/test/
 WORKDIR /repo/packages/engine
 # The container runs as the caller's uid (so --update writes files the caller owns): let it write
 # Remotion's and webpack's caches.
@@ -77,9 +80,11 @@ COPY packages/renderer/ packages/renderer/
 # unchanged story re-renders with the stitch only.
 RUN pnpm --filter @nuoikenh/renderer build \
  && node packages/renderer/dist/cli.js bundle /opt/render/bundle \
+ && node packages/renderer/dist/cli.js bundle-templates /opt/render/templates \
  && mkdir -p /cache /work && chmod a+rwX /cache /work
 ENV HOME=/tmp \
     RENDER_BUNDLE_DIR=/opt/render/bundle \
+    RENDER_TEMPLATES_DIR=/opt/render/templates \
     RENDER_CACHE_DIR=/cache \
     RENDER_WORK_DIR=/work
 WORKDIR /repo/packages/renderer

@@ -1,0 +1,23 @@
+{
+  "mediaItemId": "0c6f3a52-1d2e-4b7a-9f10-2b3c4d5e6f70",
+  "templateCodeId": "quote-card",
+  "templateVersion": 1,
+  "data": {
+    "quote": "Thanh tra Merer ghi trong nhật ký: đội của ông chở đá vôi từ Tura qua sông Nile đến Giza, mỗi chuyến mất hai ngày đi và một ngày về, còn nước lũ thì đưa thuyền vào sát công trường của Kim tự tháp lớn mỗi mùa.",
+    "attribution": "Merer, thanh tra một đội thuyền, khoảng năm 2560 TCN",
+    "context": "Cuộn giấy cói cổ nhất từng tìm thấy, ở cảng Wadi al-Jarf trên bờ Biển Đỏ",
+    "source": "Wadi al-Jarf papyri (Papyrus Jarf A và B), Pierre Tallet 2017"
+  },
+  "look": {
+    "version": 1,
+    "colors": {
+      "background": "#1f2a44",
+      "text": "#f7f1e3",
+      "accent": "#e0a43a"
+    }
+  },
+  "width": 1080,
+  "height": 1350,
+  "format": "jpeg",
+  "quality": 90
+}

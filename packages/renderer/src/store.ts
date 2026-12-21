@@ -2,12 +2,13 @@ import { copyFile, mkdir, rename } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
 /**
- * Where renders go and voice-over comes from: Cloudflare R2 in production (design #37 M8). The R2 client
- * comes with the job wiring (#37/#66), which owns the bucket and its credentials; the renderer only needs
- * these two calls, and `FileStore` serves them from a directory (the container's volume, the tests).
+ * Where renders go and voice-over comes from: Cloudflare R2 in production (design #37 M8; `R2Store` in
+ * r2.ts, MinIO locally). `FileStore` serves the same two calls from a directory (the container's volume,
+ * the unit tests).
  */
 export interface ObjectStore {
-  put(key: string, file: string, contentType: string): Promise<void>;
+  /** `sha256`, when known, is kept with the object (R2 metadata). */
+  put(key: string, file: string, contentType: string, sha256?: string): Promise<void>;
   get(key: string, dest: string): Promise<void>;
 }
 
@@ -34,7 +35,7 @@ export class FileStore implements ObjectStore {
     return path;
   }
 
-  async put(key: string, file: string, _contentType?: string): Promise<void> {
+  async put(key: string, file: string, _contentType?: string, _sha256?: string): Promise<void> {
     const dest = this.pathOf(key);
     await mkdir(dirname(dest), { recursive: true });
     const tmp = join(dirname(dest), `.${process.pid}-${Date.now()}.part`);

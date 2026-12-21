@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { RenderJobError, parseRenderVideoInput } from './contract.js';
-import { bundleEngine } from './bundle.js';
+import { bundleEngine, bundleTemplates } from './bundle.js';
+import { R2Store, r2ConfigFromEnv } from './r2.js';
+import { remotionStillRenderer, renderStillJob } from './still.js';
 import { storyFromSceneDir } from './story.js';
 import { FileStore } from './store.js';
 import { remotionSceneRenderer, renderVideo } from './video.js';
@@ -14,13 +16,18 @@ const USAGE = `nuoikenh-render (nuoikenh#99)
   bundle <outDir>                        bundle the engine once (the image does this at build time)
   story <sceneDir> --media-item <uuid> --library <nicheId>@<version>:<sha256> [--out <file>]
                                          a render.video payload from a tools/story.py scene directory
-  render-video <payload.json> --store <dir>
+  render-video <payload.json> (--store <dir> | --r2)
                                          run the job; prints its output as JSON
+  bundle-templates <outDir>              bundle the post templates (the image does this at build time)
+  render-still <payload.json> (--store <dir> | --r2)
+                                         the render.still job (nuoikenh#100); prints its output as JSON
+  still-png <payload.json> <out.png>     the payload's template drawn to a PNG, for the golden check
   stills <payload.json> <outDir> <shot>:<frame>...
                                          golden-check stills of the payload's scenes, from the job's bundle
 
-Environment: RENDER_BUNDLE_DIR, RENDER_CACHE_DIR, RENDER_WORK_DIR, RENDER_CPUS (the cap: Remotion's
-concurrency, default all CPUs), FFMPEG, FFPROBE.
+Environment: RENDER_BUNDLE_DIR, RENDER_TEMPLATES_DIR (the templates bundle), RENDER_CACHE_DIR,
+RENDER_WORK_DIR, RENDER_CPUS (the cap: Remotion's concurrency, default all CPUs), FFMPEG, FFPROBE; with
+--r2, R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.
 Exit status: 0 done, 2 payload refused (no retry; stderr names the field), 1 any other failure.`;
 
 const env = (name: string, fallback?: string) => {
@@ -36,8 +43,13 @@ async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: true,
-    options: { store: { type: 'string' }, out: { type: 'string' }, 'media-item': { type: 'string' }, library: { type: 'string', multiple: true } },
+    options: { store: { type: 'string' }, r2: { type: 'boolean' }, out: { type: 'string' }, 'media-item': { type: 'string' }, library: { type: 'string', multiple: true } },
   });
+  const store = () => {
+    if (values.r2) return new R2Store(r2ConfigFromEnv());
+    if (values.store) return new FileStore(values.store);
+    throw new Error(USAGE);
+  };
   switch (command) {
     case 'bundle': {
       const out = positionals[0] ?? env('RENDER_BUNDLE_DIR');
@@ -62,7 +74,8 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'render-video': {
       const [file] = positionals;
-      if (!file || !values.store) throw new Error(USAGE);
+      if (!file) throw new Error(USAGE);
+      const objects = store();
       const bundleDir = env('RENDER_BUNDLE_DIR');
       const scenes = await remotionSceneRenderer(bundleDir, cpus());
       try {
@@ -70,13 +83,52 @@ async function main(argv: string[]): Promise<number> {
           bundleDir,
           cacheDir: env('RENDER_CACHE_DIR'),
           workDir: env('RENDER_WORK_DIR'),
-          store: new FileStore(values.store),
+          store: objects,
           renderScene: scenes.render,
           log,
         });
         process.stdout.write(`${JSON.stringify(out)}\n`);
       } finally {
         await scenes.close();
+      }
+      return 0;
+    }
+    case 'bundle-templates': {
+      const out = positionals[0] ?? env('RENDER_TEMPLATES_DIR');
+      await bundleTemplates(out);
+      log('templates bundled', { out });
+      return 0;
+    }
+    case 'render-still': {
+      const [file] = positionals;
+      if (!file) throw new Error(USAGE);
+      const objects = store();
+      const stills = await remotionStillRenderer(env('RENDER_TEMPLATES_DIR'));
+      try {
+        const out = await renderStillJob(JSON.parse(await readFile(file, 'utf8')), { workDir: env('RENDER_WORK_DIR'), store: objects, renderPng: stills.render, log });
+        process.stdout.write(`${JSON.stringify(out)}\n`);
+      } finally {
+        await stills.close();
+      }
+      return 0;
+    }
+    case 'still-png': {
+      const [file, out] = positionals;
+      if (!file || !out) throw new Error(USAGE);
+      const stills = await remotionStillRenderer(env('RENDER_TEMPLATES_DIR'));
+      try {
+        // Through the job, with a store that keeps the PNG the job drew instead of the JPEG.
+        await renderStillJob(JSON.parse(await readFile(file, 'utf8')), {
+          workDir: env('RENDER_WORK_DIR'),
+          store: { put: async () => undefined, get: async () => undefined },
+          renderPng: async (composition, props, png) => {
+            await stills.render(composition, props, png);
+            await copyFile(png, out);
+          },
+          log,
+        });
+      } finally {
+        await stills.close();
       }
       return 0;
     }

@@ -19,7 +19,20 @@ export {
   type TimedStory,
   type VideoTemplate,
 } from './contract.js';
-export { bundleEngine, bundleIdentity, engineDir } from './bundle.js';
+export { bundleEngine, bundleIdentity, bundleTemplates, engineDir, templatesDir } from './bundle.js';
+export {
+  lookSchema,
+  parseRenderStillInput,
+  POST_IMAGE_SPEC,
+  renderStillInputSchema,
+  renderStillOutputSchema,
+  type LookInput,
+  type RenderStillInput,
+  type RenderStillOutput,
+} from './contract.js';
+export { R2Store, r2ConfigFromEnv, type R2Config } from './r2.js';
+export { imageKey, postImageProblems, remotionStillRenderer, renderStillJob, toPostJpeg, type RenderStillDeps, type StillRenderer } from './still.js';
+export { quoteCardV1Data, TEMPLATES, templateVersion, type QuoteCardV1Data, type TemplateVersion } from './templates.js';
 export { canonicalJson, engineIdentity, sceneHash, SCENE_RENDER_SETTINGS } from './hash.js';
 export { assertLibraryHas, libraryRefs } from './library.js';
 export { isFaststart, probe, topLevelBoxes, videoStream, type Probe } from './probe.js';

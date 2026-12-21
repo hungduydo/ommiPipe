@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { engineIdentity } from './hash.js';
 
 /** The Canvas engine package (`packages/engine`), wherever the workspace installed it. */
@@ -18,6 +19,20 @@ export async function bundleEngine(outDir: string, engine = engineDir()): Promis
   const identity = await engineIdentity(engine);
   await writeFile(join(outDir, 'engine.sha256'), `${identity}\n`);
   return { serveUrl, engine: identity };
+}
+
+/** The post templates' directory (`templates/`, design #37 §2) next to the compiled package. */
+export function templatesDir(): string {
+  return fileURLToPath(new URL('../templates/', import.meta.url));
+}
+
+/**
+ * Bundles the post templates (their own Remotion entry) with the engine's `public/`, for the vendored
+ * fonts. The image does this at build time, next to the engine bundle.
+ */
+export async function bundleTemplates(outDir: string, engine = engineDir()): Promise<string> {
+  const { bundle } = await import('@remotion/bundler');
+  return bundle({ entryPoint: join(templatesDir(), 'index.ts'), outDir, rootDir: dirname(templatesDir()), publicDir: join(engine, 'public'), enableCaching: false });
 }
 
 /** The identity a bundle was made from. */

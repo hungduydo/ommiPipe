@@ -112,3 +112,57 @@ export function parseRenderVideoInput(payload: unknown): RenderVideoInput {
   const issue = result.error.issues[0]!;
   throw new RenderJobError(pathOf(issue.path), issue.message);
 }
+
+// ---------------------------------------------------------------- render.still (nuoikenh#100)
+
+/** Facebook Page and Threads feed images (design #37 §2): 1080×1350 JPEG sRGB. */
+export const POST_IMAGE_SPEC = { width: 1080, height: 1350, format: 'jpeg', mime: 'image/jpeg', colorSpace: 'srgb' } as const;
+
+const hexColour = z.string().regex(/^#[0-9a-f]{6}$/, 'must be a colour like #1f2a44');
+
+/** The niche's look (design #37 §2, `looks`): its version and colours. Fonts and the logo come with #37 C. */
+export const lookSchema = z.strictObject({
+  version: z.number().int().positive(),
+  colors: z.strictObject({ background: hexColour, text: hexColour, accent: hexColour }),
+});
+export type LookInput = z.infer<typeof lookSchema>;
+
+/** `data` is checked by the template version's own schema once the template is known (src/templates.ts). */
+export const renderStillInputSchema = z.object({
+  mediaItemId: z.uuid(),
+  templateCodeId: z.string().min(1),
+  templateVersion: z.number().int().positive(),
+  data: z.unknown(),
+  look: lookSchema,
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  format: z.literal('jpeg'),
+  quality: z.literal(90),
+});
+export type RenderStillInput = z.infer<typeof renderStillInputSchema>;
+
+export const renderStillOutputSchema = z.object({
+  r2Key: z.string().min(1),
+  sha256: sha256Hex,
+  bytes: z.number().int().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  mime: z.literal(POST_IMAGE_SPEC.mime),
+  colorSpace: z.literal(POST_IMAGE_SPEC.colorSpace),
+  ms: z.number().int().min(0),
+});
+export type RenderStillOutput = z.infer<typeof renderStillOutputSchema>;
+
+/** Parses the envelope of a `render.still` payload (not yet `data`), or throws a RenderJobError naming the field. */
+export function parseRenderStillInput(payload: unknown): RenderStillInput {
+  const result = renderStillInputSchema.safeParse(payload);
+  if (result.success) return result.data;
+  const issue = result.error.issues[0]!;
+  throw new RenderJobError(pathOf(issue.path), issue.message);
+}
+
+/** The first issue of a nested parse as a RenderJobError under `prefix` (for a template's `data`). */
+export function refuse(prefix: string, error: z.ZodError): RenderJobError {
+  const issue = error.issues[0]!;
+  return new RenderJobError(pathOf([prefix, ...issue.path]), issue.message);
+}

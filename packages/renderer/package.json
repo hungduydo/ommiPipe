@@ -14,16 +14,24 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p templates/tsconfig.json",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run -c vitest.integration.config.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1194.0",
     "@nuoikenh/engine": "workspace:*",
     "@remotion/bundler": "4.0.548",
     "@remotion/renderer": "4.0.548",
     "react": "18.3.1",
     "react-dom": "18.3.1",
+    "remotion": "4.0.548",
+    "sharp": "0.35.6",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "testcontainers": "12.2.2"
   }
 }
