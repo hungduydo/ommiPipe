@@ -50,6 +50,9 @@ const APP_MAY_CHANGE: ReadonlyArray<string> = [
   'channel_tokens.scopes UPDATE',
   'channel_tokens.token_iv UPDATE',
   'channel_tokens.token_tag UPDATE',
+  // schedule.plan removes the re-plan requests it served (TL on #85, design #61 §5). Slots themselves are
+  // removed only by prune_empty_slots(), never by app.
+  'schedule_replans DELETE',
 ];
 
 /** The tables of nuoikenh#74 and #81: `app` reads and inserts in each. */
@@ -69,6 +72,9 @@ const SLICE_A2_TABLES = [
   'publications', // nuoikenh#82
   'publication_events', // nuoikenh#82
 ];
+
+/** nuoikenh#85: `schedule.plan` inserts slots and run rows; nobody but the owner changes or removes them. */
+const SCHEDULE_TABLES = ['schedule_slots', 'schedule_runs'];
 
 /** nuoikenh#84: written only by the SECURITY DEFINER triggers on `channels`; `app` only reads them. */
 const READ_ONLY_TABLES = ['channel_niche_periods', 'channel_status_periods'];
@@ -157,6 +163,37 @@ describe('the app role', () => {
     await expect(asApp(`update ${table} set id = id`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
     await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });
+  });
+
+  it.each(SCHEDULE_TABLES)('reads and inserts %s, never updates, deletes or truncates (nuoikenh#85)', async (table) => {
+    const { rows } = await db.pool.query<{ privilege: string }>(
+      `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = $1 order by 1`,
+      [table],
+    );
+    expect(rows.map((r) => r.privilege)).toEqual(['INSERT', 'SELECT']);
+    await expect(asApp(`update ${table} set channel_id = channel_id`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`delete from ${table}`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`truncate ${table}`)).rejects.toMatchObject({ code: DENIED });
+  });
+
+  it('reads and deletes schedule_replans only, and cannot run prune_empty_slots() itself (nuoikenh#85)', async () => {
+    const { rows } = await db.pool.query<{ privilege: string }>(
+      `select privilege_type as privilege from information_schema.role_table_grants where grantee = 'app' and table_name = 'schedule_replans' order by 1`,
+    );
+    expect(rows.map((r) => r.privilege)).toEqual(['DELETE', 'SELECT']);
+    await expect(asApp(`insert into schedule_replans (channel_id, queued_at) values (gen_random_uuid(), now())`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`update schedule_replans set queued_at = now()`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`truncate schedule_replans`)).rejects.toMatchObject({ code: DENIED });
+    await expect(asApp(`select prune_empty_slots(gen_random_uuid())`)).rejects.toMatchObject({ code: DENIED });
+    const exec = await db.pool.query<{ fn: string; app: boolean; public: boolean }>(
+      `select p.oid::regprocedure::text as fn, has_function_privilege('app', p.oid, 'EXECUTE') as app,
+              exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as public
+         from pg_proc p where p.proname in ('prune_empty_slots', 'channels_prune_slots') order by 1`,
+    );
+    expect(exec.rows).toEqual([
+      { fn: 'channels_prune_slots()', app: false, public: false },
+      { fn: 'prune_empty_slots(uuid)', app: false, public: false },
+    ]);
   });
 
   it.each(READ_ONLY_TABLES)('only reads %s (nuoikenh#84)', async (table) => {

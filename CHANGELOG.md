@@ -8,6 +8,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- `packages/db`: migration `0010_schedule` with `schedule_slots` (`unique (channel_id, kind, slot_at)`; a slot
+  exists before any content, and `draft.adapt` fills it with the `channel_drafts` row of the same key) and
+  `schedule_runs` (one row per channel and local day, `planned` or `failed` with a reason). `app` only selects
+  and inserts in both. Every draft sits in a slot (`channel_drafts_slot_fk`), so a slot holding a draft cannot
+  be removed. A change of a channel's plan, status or timezone fires the `SECURITY DEFINER` trigger `channels_prune_slots`:
+  `prune_empty_slots()` removes the future slots with no draft and queues the channel in `schedule_replans`
+  (`app` may only read and delete there; it has no DELETE on `schedule_slots`). `src/schedule.ts` has
+  `listChannelsToPlan`, `planChannelDay`, `recordPlanFailure`, `listChannelsToReplan`, `replanChannel` and
+  `dropReplan`; slots are written only while the channel is still active with the plan they came from.
+  (nuoikenh#85, TL and PO rulings)
+- `packages/domain`: `planSlots` and the posting windows (design #61 §5). Posts by posts per day: 12:00;
+  12:00 and 18:00; 09:00, 12:00 and 18:00. Shorts at 17:00 on fixed weekdays (3 a week: Mon, Wed, Fri). The
+  times are fixed, so a rerun creates the same slots, and any 7 consecutive days hold the plan exactly. A
+  YouTube channel gets Shorts slots only, whatever its posts per day (D31, D34). (nuoikenh#85)
+- `apps/worker`: the `schedule.plan` job. It sweeps every 5 minutes and plans each `active` channel whose local
+  day has reached 00:05 and has no run yet: slots for the next 7 local days, converted by Postgres in the
+  channel's zone (DST included), none in the past. The run row and the slots go in one statement, so a retry,
+  two workers or a DST day never plan a day twice. Paused, setup and closed channels get no slots. A channel
+  with an unknown zone or a plan out of range gets a `failed` run with the reason and a warning, once; the
+  other channels go on. An unexpected error fails the run after the others, so pg-boss retries it. Each sweep
+  also refills every queued active channel from now to the end of its 7-day window from the current plan, and
+  drops the request of one that is not, so a raise, a lowering or a resume takes effect within about 5
+  minutes. (nuoikenh#85)
 - `packages/db`: migration `0009_directus_login` with the login `directus_rw`, a member of `app` with `CREATE` on
   `public` for its own `directus_*` tables. `migrate` requires `DIRECTUS_DB_PASSWORD` and sets it on every run,
   moves any `directus_*` table, view or sequence the owner made before this over to it (one transaction, never

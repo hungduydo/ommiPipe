@@ -31,3 +31,14 @@ export {
   policyValueSchemas,
   type PolicyValueSchemaName,
 } from './policy.js';
+export {
+  addDays,
+  PLAN_RUN_LOCAL_TIME,
+  planSlots,
+  POSTING_WINDOWS,
+  SCHEDULE_HORIZON_DAYS,
+  type PlannedSlot,
+  type Platform,
+  type PostingWindows,
+  type SlotKind,
+} from './schedule.js';

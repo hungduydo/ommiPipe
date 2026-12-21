@@ -65,6 +65,13 @@ describe('publish.reconcile (nuoikenh#82)', () => {
   });
 
   const insert = async (table: string, row: Record<string, unknown>) => {
+    // Every draft sits in a schedule slot (channel_drafts_slot_fk, nuoikenh#85), so a draft's slot is made first.
+    if (table === 'channel_drafts') {
+      await db.pool.query(
+        `insert into schedule_slots (channel_id, kind, slot_at, local_day) values ($1, $2, $3, ($3::timestamptz at time zone 'UTC')::date) on conflict do nothing`,
+        [row.channel_id, row.kind, row.slot_at],
+      );
+    }
     const columns = Object.keys(row);
     const { rows } = await db.pool.query(
       `insert into ${table} (${columns.join(', ')}) values (${columns.map((_, i) => `$${i + 1}`).join(', ')}) returning id`,
