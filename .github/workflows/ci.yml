@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Did the engine or the lockfile change?
+      - name: Did the engine, a post template or the lockfile change?
         id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -149,8 +149,8 @@ jobs:
           if [ -z "$BASE" ] || [ -z "${BASE//0/}" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo "No usable base commit; running the golden frames."
             echo "skip=false" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$BASE" HEAD -- packages/engine/ pnpm-lock.yaml; then
-            echo "Nothing under packages/engine/ and no lockfile change; golden frames skipped."
+          elif git diff --quiet "$BASE" HEAD -- packages/engine/ packages/renderer/templates/ packages/renderer/test/quote-card.payload.json packages/renderer/test/quote-card-long.payload.json pnpm-lock.yaml; then
+            echo "Nothing under packages/engine/, no post template and no lockfile change; golden frames skipped."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -251,6 +251,7 @@ jobs:
           path: |
             packages/renderer/out/report.md
             packages/renderer/out/stills/
+            packages/renderer/out/post-stills/
             packages/renderer/out/*.json
           if-no-files-found: ignore
           retention-days: 14

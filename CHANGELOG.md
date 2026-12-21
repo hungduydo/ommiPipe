@@ -98,6 +98,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   also refills every queued active channel from now to the end of its 7-day window from the current plan, and
   drops the request of one that is not, so a raise, a lowering or a resume takes effect within about 5
   minutes. (nuoikenh#85)
+- `packages/renderer`: the `render.still` job (nuoikenh#100, #49 slice B, design #37 §2 and §4).
+  `renderStillJob` checks the payload `{mediaItemId, templateCodeId, templateVersion, data, look, width, height,
+  format: 'jpeg', quality: 90}`. Then it checks `data` against the template version's own schema (`TEMPLATES` in
+  `src/templates.ts`, text and numbers only, D18), so an unknown template, version, size or field fails with a
+  `RenderJobError` (`retry: false`) that names the field. It draws the template with Remotion's `renderStill`,
+  encodes a baseline JPEG with the sRGB ICC profile (sharp, deterministic) and checks it is 1080×1350 JPEG sRGB.
+  It stores the image at `drafts/media/<mediaItemId>/<sha256>.jpg` and returns `{r2Key, sha256, bytes, width,
+  height, mime, colorSpace: 'srgb', ms}`.
+- The first post template, `quote-card` v1 (`packages/renderer/templates/`, its own Remotion entry with the
+  engine's fonts): the quote, who said it, an optional context line and the source credit, in the look's three
+  colours. Its golden frames (a sample and a 208-character Vietnamese quote) are in the engine's golden test
+  (`TEMPLATE_CASES`), so the `golden` CI job also runs when a template changes.
+- `R2Store`: the object store on Cloudflare R2's S3 API (MinIO locally) with the sha256 kept as object metadata.
+  It is configured by `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, and tested
+  against the Compose MinIO image (`pnpm test:integration`). The CLI adds `bundle-templates`, `render-still`
+  and `still-png`, and `--r2` for the render jobs. The renderer image bundles the templates at build time
+  (`RENDER_TEMPLATES_DIR`).
+- `render-docker.sh` and the `render` CI job also run `render.still` twice: the sha256 must be the same, and the
+  templates bundle must draw both quote-card golden frames.
+
 - `packages/renderer`: the `render.video` job (nuoikenh#99, #49 slice A, design #37 §4). `parseRenderVideoInput`
   (zod): `{mediaItemId, template, story, libraries}`, where the story is the timed story (one scene per shot with
   its times) and each library pin is a uuid, a version and a 64-hex sha256 (checked by shape; #65 resolves it). A

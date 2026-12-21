@@ -1,0 +1,23 @@
+{
+  "mediaItemId": "7b1d2c3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+  "templateCodeId": "quote-card",
+  "templateVersion": 1,
+  "data": {
+    "quote": "Day 25: we loaded the limestone blocks at Tura and sailed north to Giza with the morning wind.",
+    "attribution": "Merer, inspector of a boat crew",
+    "context": "The oldest known papyrus diary, about 2560 BC",
+    "source": "Wadi al-Jarf papyri (Papyrus Jarf A and B)"
+  },
+  "look": {
+    "version": 1,
+    "colors": {
+      "background": "#1f2a44",
+      "text": "#f7f1e3",
+      "accent": "#e0a43a"
+    }
+  },
+  "width": 1080,
+  "height": 1350,
+  "format": "jpeg",
+  "quality": 90
+}

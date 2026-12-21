@@ -128,7 +128,7 @@ export async function renderVideo(payload: unknown, deps: RenderVideoDeps): Prom
 
     const sha256 = await sha256File(out);
     const key = videoKey(input.mediaItemId);
-    await deps.store.put(key, out, 'video/mp4');
+    await deps.store.put(key, out, 'video/mp4', sha256);
     const result = renderVideoOutputSchema.parse({
       r2Key: key,
       sha256,

@@ -6,7 +6,9 @@
 #   2. render it again: the stitch only, under 15 s, with the same scene hashes and no video piece
 #      encoded (the stitch copies the cached pieces and mixes the sound; AC 2);
 #   3. the output meets #51 (the job checks it with ffprobe; printed again here): H.264, AAC 48 kHz, +faststart;
-#   4. the job's bundle renders ep01's golden frames, and they match tests/golden (the #52 check, AC 1).
+#   4. the job's bundle renders ep01's golden frames, and they match tests/golden (the #52 check, AC 1);
+#   5. render.still (nuoikenh#100): the quote card twice gives the same sha256, a 1080×1350 sRGB JPEG, and
+#      the templates bundle draws the golden frames of both quote-card payloads.
 #
 # RENDER_IMAGE names the image (default nuoikenh-renderer:local); with RENDER_SKIP_BUILD=1 it must exist.
 # The report goes to out/report.md (and to the GitHub job summary in CI).
@@ -22,7 +24,7 @@ echo "render image: $(docker image inspect --format '{{.Id}}' "$image")"
 
 out="$PWD/out"
 rm -rf "$out"
-mkdir -p "$out/cache" "$out/store" "$out/stills"
+mkdir -p "$out/cache" "$out/store" "$out/stills" "$out/post-stills"
 now() { python3 -c 'import time; print(f"{time.time():.3f}")'; }
 dock() { docker run --rm --platform linux/amd64 --network none --user "$(id -u):$(id -g)" -v "$out/cache:/cache" -v "$out:/out" "$@"; }
 
@@ -42,17 +44,37 @@ dock -v "$root/packages/engine/tests/golden:/repo/packages/engine/tests/golden:r
   --entrypoint python3 "$image" tools/golden.py --check /out/stills > "$out/golden.txt" || true
 cat "$out/golden.txt"
 
+# render.still: the quote card twice, then the PNG each payload draws, against the golden frames.
+still() { dock --cpus "$cpus" "$image" render-still /repo/packages/renderer/test/quote-card.payload.json --store /out/store; }
+s0=$(now); still > "$out/still-first.json"; s1=$(now)
+still > "$out/still-second.json"
+for payload in quote-card:quote-card-v1 quote-card-long:quote-card-v1-long; do
+  dock "$image" still-png "/repo/packages/renderer/test/${payload%%:*}.payload.json" "/out/post-stills/${payload#*:}.png"
+done
+dock -v "$root/packages/engine/tests/golden:/repo/packages/engine/tests/golden:ro" -w /repo/packages/engine \
+  --entrypoint python3 "$image" tools/golden.py --check /out/post-stills > "$out/golden-post.txt" || true
+cat "$out/golden-post.txt"
+stillkey=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["r2Key"])' "$out/still-first.json")
+dock --entrypoint python3 "$image" -c 'import sys; from PIL import Image; im = Image.open(sys.argv[1]); print(im.format, im.size, im.mode, "icc" if im.info.get("icc_profile") else "no-icc")' "/out/store/$stillkey" > "$out/still-file.txt"
+
 key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["r2Key"])' "$out/first.json")
 dock --entrypoint ffprobe "$image" -v error -show_entries \
   stream=codec_name,profile,width,height,pix_fmt,sample_rate,channels:format=duration -of compact "/out/store/$key" > "$out/ffprobe.txt"
 dock --entrypoint ffprobe "$image" -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets \
   -of csv=p=0 "/out/store/$key" > "$out/frames.txt"
 
-python3 - "$out" "$t0" "$t1" "$t2" "$cpus" <<'EOF'
+python3 - "$out" "$t0" "$t1" "$t2" "$cpus" "$s0" "$s1" <<'EOF'
 import json, math, os, sys
-out, t0, t1, t2, cpus = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5]
+out, t0, t1, t2, cpus, s0, s1 = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5], float(sys.argv[6]), float(sys.argv[7])
 first, second = (json.load(open(os.path.join(out, f))) for f in ('first.json', 'second.json'))
+still_a, still_b = (json.load(open(os.path.join(out, f))) for f in ('still-first.json', 'still-second.json'))
 problems = []
+if still_a['sha256'] != still_b['sha256']:
+    problems.append(f"render.still twice gave two files: {still_a['sha256']} and {still_b['sha256']}")
+if (still_a['width'], still_a['height'], still_a['mime'], still_a['colorSpace']) != (1080, 1350, 'image/jpeg', 'srgb'):
+    problems.append(f"render.still output: {still_a}")
+if 'All 2 stills match the golden frames' not in open(os.path.join(out, 'golden-post.txt')).read():
+    problems.append("the quote card from the templates bundle differs from its golden frames")
 if first['rendered'] != len(first['sceneHashes']):
     problems.append(f"first run rendered {first['rendered']} of {len(first['sceneHashes'])} scenes")
 if second['rendered'] != 0:
@@ -91,6 +113,20 @@ Golden frames of ep01 from the job's bundle:
 ```
 {open(os.path.join(out, 'golden.txt')).read().strip()}
 ```
+
+## render.still, the quote card (nuoikenh#100)
+
+| Run | sha256 | Size | Job time |
+|---|---|---|---|
+| first | `{still_a['sha256'][:16]}…` | {still_a['bytes'] / 1e3:.0f} kB | {still_a['ms'] / 1000:.1f} s (wall {s1 - s0:.1f} s) |
+| second | `{still_b['sha256'][:16]}…` | {still_b['bytes'] / 1e3:.0f} kB | {still_b['ms'] / 1000:.1f} s |
+
+Same sha256: {still_a['sha256'] == still_b['sha256']}. File: `{open(os.path.join(out, 'still-file.txt')).read().strip()}`, key `{still_a['r2Key']}`.
+
+Golden frames of the post templates from the templates bundle:
+```
+{open(os.path.join(out, 'golden-post.txt')).read().strip()}
+```
 """
 open(os.path.join(out, 'report.md'), 'w').write(report)
 if os.environ.get('GITHUB_STEP_SUMMARY'):
@@ -99,5 +135,5 @@ print(report)
 if problems:
     print('FAILED:\n  ' + '\n  '.join(problems))
     sys.exit(1)
-print('render.video: all checks passed')
+print('render.video and render.still: all checks passed')
 EOF
