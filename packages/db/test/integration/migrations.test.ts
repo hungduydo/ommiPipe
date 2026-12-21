@@ -45,7 +45,7 @@ describe('migrations', () => {
   });
   afterAll(() => db.drop());
 
-  it('create the 32 tables, the view and the nineteen functions on an empty database', async () => {
+  it('create the 34 tables, the view and the twenty-two functions on an empty database', async () => {
     await runMigrations(db.pool);
     const tables = await db.pool.query<{ table_name: string; table_type: string }>(
       `select table_name, table_type from information_schema.tables where table_schema = 'public' order by 1`,
@@ -84,6 +84,8 @@ describe('migrations', () => {
       { table_name: 'source_registry', table_type: 'BASE TABLE' },
       { table_name: 'sources', table_type: 'BASE TABLE' },
       { table_name: 'topics', table_type: 'BASE TABLE' },
+      { table_name: 'voice_profile_decisions', table_type: 'BASE TABLE' },
+      { table_name: 'voice_profiles', table_type: 'BASE TABLE' },
     ]);
     const functions = await db.pool.query<{ name: string; secdef: boolean }>(
       // pgvector's own functions (nuoikenh#93) are members of the extension, not ours.
@@ -94,6 +96,8 @@ describe('migrations', () => {
     const extensions = await db.pool.query(`select extname, extnamespace::regnamespace::text as schema from pg_extension where extname = 'vector'`);
     expect(extensions.rows).toEqual([{ extname: 'vector', schema: 'public' }]);
     expect(functions.rows).toEqual([
+      // nuoikenh#92: the only way to approve, with the owner's rights (TL ruling).
+      { name: 'approve_voice_profile', secdef: true },
       { name: 'channel_periods_append_only', secdef: false },
       { name: 'channel_periods_follow', secdef: true },
       { name: 'channel_periods_no_truncate', secdef: false },
@@ -113,12 +117,14 @@ describe('migrations', () => {
       { name: 'revoke_consent', secdef: true },
       { name: 'rights_decisions_subject_exists', secdef: false },
       { name: 'set_policy', secdef: true },
+      { name: 'voice_profiles_guard', secdef: false },
+      { name: 'voice_rows_kept', secdef: false },
     ]);
   });
 
-  it('seed the six policy keys from data-model §11.1, each change logged', async () => {
+  it('seed the six policy keys from data-model §11.1 and ai_ism.en (nuoikenh#92), each change logged', async () => {
     const current = await db.pool.query<{ key: string; value: number; version: number }>(
-      'select key, value, version from policy_config_current order by key',
+      `select key, value, version from policy_config_current where key <> 'ai_ism.en' order by key`,
     );
     expect(current.rows).toEqual([
       { key: 'collision.band_low', value: 0.6, version: 1 },
@@ -129,7 +135,7 @@ describe('migrations', () => {
       { key: 'retention.audit_months', value: 24, version: 1 },
     ]);
     const logged = await db.pool.query(`select 1 from audit_log where action = 'policy.changed' and actor_kind = 'system'`);
-    expect(logged.rowCount).toBe(6);
+    expect(logged.rowCount).toBe(7);
   });
 
   it('change nothing when run again', async () => {
@@ -139,6 +145,6 @@ describe('migrations', () => {
     expect(after.rows).toEqual(before.rows);
     expect(before.rows.length).toBeGreaterThan(50);
     const applied = await db.pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-    expect(applied.rows[0]).toEqual({ n: 12 });
+    expect(applied.rows[0]).toEqual({ n: 13 });
   });
 });

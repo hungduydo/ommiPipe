@@ -112,14 +112,15 @@ describe('set_policy value check (nuoikenh#80)', () => {
     });
   });
 
-  it('AC3: the six values seeded in 0000 all pass the check', async () => {
+  it('AC3: the six values seeded in 0000, and ai_ism.en from 0007 (nuoikenh#92), all pass the check', async () => {
     const fresh = await createTestDatabase(inject('postgresUrl'));
     try {
       const { rows } = await fresh.pool.query<{ key: string; ok: boolean }>(
         `select c.key, policy_value_ok(k.value_schema, c.key, c.value) as ok
            from policy_config_current c join policy_keys k using (key) order by c.key`,
       );
-      expect(rows).toHaveLength(6);
+      expect(rows.map((r) => r.key)).toContain('ai_ism.en');
+      expect(rows).toHaveLength(7);
       expect(rows.filter((r) => !r.ok)).toEqual([]);
     } finally {
       await fresh.drop();
@@ -136,6 +137,35 @@ describe('set_policy value check (nuoikenh#80)', () => {
   });
 
   describe('AC5: the app (zod) and the database give the same answer on every case', () => {
+    const e = (pattern: unknown, category: unknown = 'vague_phrasing', action: unknown = 'examine') => ({ pattern, category, action });
+    const list = (...entries: unknown[]) => JSON.stringify(entries);
+    const aiIsm: Array<[json: string, valid: boolean]> = [
+      [list(e('delve into')), true],
+      [list(e('delve into'), e('in today\'s fast-paced world', 'stock_opening', 'start with the event')), true],
+      [list(e('café'), e('cafe')), true],
+      [list(e('  delve into  ')), true],
+      ['[]', false],
+      ['{"pattern": "delve into", "category": "vague_phrasing", "action": "examine"}', false],
+      ['null', false],
+      ['5', false],
+      [list('delve into'), false],
+      [list(e('')), false],
+      [list(e('   ')), false],
+      [list(e('\t\n')), false],
+      [list(e('\u00a0\u3000')), false],
+      [list(e('delve into', 'vague_phrasing', '')), false],
+      [list(e('delve into', 'vague_phrasing', ' ')), false],
+      [list(e('delve into', 'clichés')), false],
+      [list(e(5)), false],
+      [list(e('delve into', 'vague_phrasing', null)), false],
+      [list({ pattern: 'delve into', category: 'vague_phrasing' }), false],
+      [list({ ...e('delve into'), severity: 'high' }), false],
+      [list(e('Delve into'), e('delve into')), false],
+      [list(e(' delve into'), e('delve into ')), false],
+      [list(e('CAFÉ'), e('café')), false],
+      [list(e('x'.repeat(40 * 1024))), false],
+    ];
+
     const cases: Array<[key: string, schema: string, json: string, valid: boolean]> = [
       // retention.audit_months: months with the 24 floor
       ['retention.audit_months', 'months', '1', false],
@@ -177,6 +207,8 @@ describe('set_policy value check (nuoikenh#80)', () => {
       ['history.window_days', 'days', '{}', false],
       // an unknown schema
       ['test.share', 'percent', '5', false],
+      // ai_ism_list, the value schema of ai_ism.en (nuoikenh#92)
+      ...aiIsm.map(([json, valid]): [string, string, string, boolean] => ['ai_ism.en', 'ai_ism_list', json, valid]),
     ];
 
     const zodSays = (key: string, schema: string, json: string) => {

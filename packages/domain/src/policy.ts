@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiIsmListSchema } from './voice.js';
 
 /**
  * Zod schemas for `policy_config` values, by the name stored in `policy_keys.value_schema`
@@ -13,6 +14,8 @@ export const policyValueSchemas = {
   days: z.number().int().min(1).max(730),
   /** A whole number of months, from 1 to 120 (ten years; PO on nuoikenh#80). */
   months: z.number().int().min(1).max(120),
+  /** The English editing list, `ai_ism.en` (nuoikenh#92, design #19 §2). */
+  ai_ism_list: aiIsmListSchema,
 } as const satisfies Record<string, z.ZodType>;
 
 /**
