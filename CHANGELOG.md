@@ -36,11 +36,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     - a new draft starts in `drafting`, unapproved;
     - one `audit_log` row per insert and status change, naming the actor the app sets
       (`nuoikenh.actor_kind` / `nuoikenh.actor`) or the system;
+  - token holds (TL ruling): `scheduled → held` needs a reason; a held draft keeps its reason until it is
+    released, and only a `token` hold is released: `held → scheduled` with a usable token and the review rule
+    (`auto_publish`, or approved at the current revision), `held → awaiting_review` on `review_first`;
   - `current_revision` moves only forward, to the draft's latest revision;
   - `set_review_mode()`: under a channel row lock it records the change, switches the mode and, for
     `review_first`, moves unapproved scheduled drafts back to `awaiting_review`. 22023 if nothing changes.
   `setReviewMode()` also cancels those drafts' pending `publish.dispatch` jobs in the same transaction.
+  `holdDispatchForToken` now holds only `scheduled` drafts, and `releaseTokenHolds` returns a channel's token
+  holds whose slot is still ahead to `scheduled` or `awaiting_review` by the same rule; a past slot stays held.
   (nuoikenh#94)
+- `apps/api`, `apps/worker`: a successful OAuth callback and a successful `tokens.check` release the channel's
+  token holds (`releaseTokenHolds`). (nuoikenh#94)
 - `apps/api`: `POST /channels/:id/review-mode` `{mode, reason}`, behind the service token (ADR-021): without a valid
   token it is a 401 and nothing changes, even with an `X-Actor`. The reason is required (422), the owner is the
   `X-Actor` the auth hook accepted (`actorOf`), and the same mode → 409 `mode_unchanged`. (nuoikenh#94)

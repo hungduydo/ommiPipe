@@ -68,6 +68,7 @@ export {
   markTokenFailed,
   markTokenOk,
   parseTokenKey,
+  releaseTokenHolds,
   storeToken,
   TokenDecryptError,
   TokenKeyError,

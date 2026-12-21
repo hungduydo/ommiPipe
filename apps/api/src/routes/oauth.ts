@@ -1,5 +1,5 @@
 import { OAuthProviderError, type OAuthProvider } from '@nuoikenh/adapters';
-import { connectChannel, isKnownTimezone, recordChannelConnected, storeToken, UnknownNicheError, useOAuthState, type SqlClient, type TokenKey } from '@nuoikenh/db';
+import { connectChannel, isKnownTimezone, recordChannelConnected, releaseTokenHolds, storeToken, UnknownNicheError, useOAuthState, type SqlClient, type TokenKey } from '@nuoikenh/db';
 import { isOAuthPlatform, missingScopes, oauthStartQuerySchema, type OAuthPlatform } from '@nuoikenh/domain';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { actorOf } from '../auth.js';
@@ -139,6 +139,8 @@ export function registerOAuthRoutes(app: FastifyInstance, db: SqlClient, deps: O
           timezone: state.timezone,
         });
         await storeToken(db, { channelId: channel.id, platform, token: account.token, scopes: result.grantedScopes, expiresAt: account.expiresAt }, deps.kek);
+        // Reconnecting releases the drafts a token problem held, under the review rule (TL on #94).
+        await releaseTokenHolds(db, channel.id);
         await recordChannelConnected(db, { channelId: channel.id, platform, created }, { kind: 'owner', id: state.actorId });
         channels.push({ ...channel, created });
       } catch (error) {

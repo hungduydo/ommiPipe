@@ -205,16 +205,44 @@ export async function markTokenOk(db: SqlClient, channelId: string): Promise<voi
 }
 
 /**
- * Holds the channel's drafts that are waiting to go out, with `hold_reason = 'token'` (design #61 §5).
- * Returns how many were held. Published, rejected and already held drafts are left alone.
+ * Holds the channel's scheduled drafts: `held` with `hold_reason = 'token'` (design #61 §5; TL ruling on
+ * #94). The move goes through `channel_drafts_guard` (`scheduled → held`), which writes its audit row.
+ * Returns how many were held. Drafts in review cannot publish, so they are left as they are, and so are
+ * published, rejected and already held drafts.
  */
 export async function holdDispatchForToken(db: SqlClient, channelId: string): Promise<number> {
   const { rows } = await db.query<{ id: string }>(
     `update channel_drafts set status = 'held', hold_reason = 'token'
-      where channel_id = $1 and status in ('approved', 'scheduled') returning id`,
+      where channel_id = $1 and status = 'scheduled' returning id`,
     [channelId],
   );
   return rows.length;
+}
+
+/**
+ * Releases the channel's token holds once its token is valid again: after a successful OAuth callback or
+ * `tokens.check` (TL ruling on #94). A held draft whose slot is still ahead goes back to `scheduled` when the
+ * channel publishes automatically or the draft is approved at its current revision, and to `awaiting_review`
+ * otherwise; the reason is cleared. `channel_drafts_guard` checks the same rule again (and the token), so
+ * this cannot skip review. A draft whose slot has passed stays held (#63 E makes it `missed`). Returns the
+ * drafts released, by the status they went to.
+ */
+export async function releaseTokenHolds(db: SqlClient, channelId: string): Promise<{ scheduled: number; awaitingReview: number }> {
+  const { rows } = await db.query<{ status: 'scheduled' | 'awaiting_review' }>(
+    `update channel_drafts d
+        set hold_reason = null,
+            status = case when c.review_mode = 'auto_publish' or d.approved_revision = d.current_revision
+                          then 'scheduled' else 'awaiting_review' end::draft_status
+       from channels c
+      where c.id = d.channel_id
+        and d.channel_id = $1 and d.status = 'held' and d.hold_reason = 'token' and d.slot_at > now()
+      returning d.status`,
+    [channelId],
+  );
+  return {
+    scheduled: rows.filter((r) => r.status === 'scheduled').length,
+    awaitingReview: rows.filter((r) => r.status === 'awaiting_review').length,
+  };
 }
 
 export async function listTokens(db: SqlClient): Promise<StoredToken[]> {

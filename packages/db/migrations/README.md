@@ -84,7 +84,9 @@ diagram, read-only for `app`) and the `channel_drafts_guard` triggers. For every
 `drafting` with no approved revision. An update may only use a status pair from the table, and the pairs
 that decide review carry their condition: `drafting → scheduled` only on `auto_publish`,
 `drafting → awaiting_review` only on `review_first`, and `awaiting_review → scheduled` only with
-`approved_revision = current_revision`. Each insert and status change writes one `audit_log` row
+`approved_revision = current_revision`. A held draft keeps its `hold_reason`, and only a `token` hold
+leaves `held`: to `scheduled` with a usable token (not failed, not expired) under the same review rule, or to
+`awaiting_review` on a `review_first` channel; `scheduled → held` needs a reason. Each insert and status change writes one `audit_log` row
 (`draft.transition`), and `current_revision` moves only forward to the draft's latest revision. It also adds `set_review_mode()`,
 the only way to change `channels.review_mode`. Both functions are SECURITY DEFINER with `search_path`
 pinned (`pg_catalog` first, `pg_temp` last) and schema-qualified tables.

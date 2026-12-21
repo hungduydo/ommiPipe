@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import {
@@ -7,8 +7,14 @@ import {
   dispatchSingletonKey,
   PGBOSS_SCHEMA,
   PUBLISH_DISPATCH_QUEUE,
+  holdDispatchForToken,
+  markTokenFailed,
+  markTokenOk,
+  parseTokenKey,
+  releaseTokenHolds,
   ReviewModeUnchangedError,
   setReviewMode,
+  storeToken,
 } from '../../src/index.js';
 import { createTestDatabase, type TestDatabase } from '../../src/testing.js';
 
@@ -18,6 +24,7 @@ import { createTestDatabase, type TestDatabase } from '../../src/testing.js';
 const CHECK = '23514';
 const DENIED = '42501';
 const OWNER = randomUUID();
+const kek = parseTokenKey(randomBytes(32).toString('base64'));
 const TRANSITION = { code: CHECK, constraint: 'channel_drafts_transition_allowed' };
 const LATEST = { code: CHECK, constraint: 'channel_drafts_current_revision_latest' };
 const sha = (text: string) => createHash('sha256').update(`${text} ${randomUUID()}`, 'utf8').digest();
@@ -310,8 +317,10 @@ describe('review queue slice A (nuoikenh#94)', () => {
 
     it('every allowed transition works and writes exactly one audit_log row, with the actor the app set', async () => {
       const pairs = (await db.pool.query<{ from_status: string; to_status: string }>('select from_status, to_status from draft_transitions where from_status <> to_status')).rows;
-      expect(pairs).toHaveLength(13);
+      expect(pairs).toHaveLength(16);
       const review = await channel('review_first');
+      // held → scheduled needs a usable token on the channel (TL ruling on #94).
+      await storeToken(app, { channelId: review.id, platform: 'facebook', token: `t-${randomUUID()}`, scopes: [], expiresAt: null }, kek);
       const auto = await channel('auto_publish');
       // A route into each from-state, then the pair itself. drafting → scheduled is only for an
       // auto_publish channel and drafting → awaiting_review only for a review_first one.
@@ -322,11 +331,21 @@ describe('review queue slice A (nuoikenh#94)', () => {
         scheduled: ['awaiting_review', 'scheduled'],
         dispatching: ['awaiting_review', 'scheduled', 'dispatching'],
         manual_required: ['awaiting_review', 'scheduled', 'dispatching', 'manual_required'],
+        held: ['awaiting_review', 'scheduled'],
       };
       for (const { from_status, to_status } of pairs) {
         const c = from_status === 'drafting' && to_status === 'scheduled' ? auto : review;
         const d = await draft(c, routes[from_status]!);
-        const approve = from_status === 'awaiting_review' && to_status === 'scheduled' ? ', approved_revision = current_revision' : '';
+        // A token hold, released below: scheduled → held needs a reason, and a release clears it.
+        if (from_status === 'held') await app.query(`update channel_drafts set status = 'held', hold_reason = 'token' where id = $1`, [d]);
+        const approve =
+          from_status === 'awaiting_review' && to_status === 'scheduled'
+            ? ', approved_revision = current_revision'
+            : to_status === 'held'
+              ? ", hold_reason = 'token'"
+              : from_status === 'held'
+                ? ', hold_reason = null'
+                : '';
         const client = await app.connect();
         try {
           await client.query('begin');
@@ -519,6 +538,148 @@ describe('review queue slice A (nuoikenh#94)', () => {
                 has_function_privilege('app', 'set_review_mode(uuid, review_mode, text, uuid, text, uuid)', 'EXECUTE') as app_exec`,
       );
       expect(rows[0]).toEqual({ public_exec: false, app_exec: true });
+    });
+  });
+  describe('token holds (TL ruling on #94, 2026-12-20)', () => {
+    const CONDITION = { code: CHECK, constraint: 'channel_drafts_transition_condition' };
+    const KEPT = { code: CHECK, constraint: 'channel_drafts_hold_reason_kept' };
+    /** A channel with a stored (valid) token. */
+    const withToken = async (mode: 'review_first' | 'auto_publish') => {
+      const c = await channel(mode);
+      await storeToken(app, { channelId: c.id, platform: 'facebook', token: `t-${randomUUID()}`, scopes: [], expiresAt: null }, kek);
+      return c;
+    };
+    const holdOf = async (id: string) =>
+      (await db.pool.query<{ status: string; hold_reason: string | null }>('select status, hold_reason from channel_drafts where id = $1', [id])).rows[0];
+    const transitions = async (id: string) =>
+      (await db.pool.query(`select details->>'from' as "from", details->>'to' as "to" from audit_log where subject_id = $1 and action = 'draft.transition' order by occurred_at, id`, [id])).rows;
+    /** An approved scheduled draft and an unapproved one (scheduled while the channel published automatically). */
+    const pair = async (c: { id: string }) => ({
+      approved: await draft(c as { id: string; ccv: string }, ['awaiting_review', 'scheduled']),
+      unapproved: await inMode(c, 'auto_publish', () => draft(c as { id: string; ccv: string }, ['scheduled'])),
+    });
+
+    it('holdDispatchForToken moves scheduled drafts to held with the reason, one audit row each; others are left', async () => {
+      const c = await withToken('review_first');
+      const { approved, unapproved } = await pair(c);
+      const inReview = await draft(c, ['awaiting_review']);
+      await markTokenFailed(app, c.id, 'token_invalid');
+      await expect(holdDispatchForToken(app, c.id)).resolves.toBe(2);
+      expect(await holdOf(approved)).toEqual({ status: 'held', hold_reason: 'token' });
+      expect(await holdOf(unapproved)).toEqual({ status: 'held', hold_reason: 'token' });
+      expect(await holdOf(inReview)).toEqual({ status: 'awaiting_review', hold_reason: null });
+      expect((await transitions(approved)).at(-1)).toEqual({ from: 'scheduled', to: 'held' });
+      expect((await transitions(unapproved)).filter((t) => t.to === 'held')).toHaveLength(1);
+      await expect(holdDispatchForToken(app, c.id)).resolves.toBe(0);
+    });
+
+    it('scheduled → held needs a reason, for app and the owner', async () => {
+      const c = await withToken('auto_publish');
+      const id = await draft(c, ['scheduled']);
+      for (const client of [app, db.pool]) {
+        await expect(client.query(`update channel_drafts set status = 'held' where id = $1`, [id])).rejects.toMatchObject(CONDITION);
+      }
+      expect(await statusOf(id)).toBe('scheduled');
+    });
+
+    it('on a review_first channel, a release schedules the approved draft and sends the unapproved one to review', async () => {
+      const c = await withToken('review_first');
+      const { approved, unapproved } = await pair(c);
+      await markTokenFailed(app, c.id, 'token_invalid');
+      await holdDispatchForToken(app, c.id);
+      await storeToken(app, { channelId: c.id, platform: 'facebook', token: `t-${randomUUID()}`, scopes: [], expiresAt: null }, kek);
+      await expect(releaseTokenHolds(app, c.id)).resolves.toEqual({ scheduled: 1, awaitingReview: 1 });
+      expect(await holdOf(approved)).toEqual({ status: 'scheduled', hold_reason: null });
+      expect(await holdOf(unapproved)).toEqual({ status: 'awaiting_review', hold_reason: null });
+      expect((await transitions(approved)).at(-1)).toEqual({ from: 'held', to: 'scheduled' });
+      expect((await transitions(unapproved)).at(-1)).toEqual({ from: 'held', to: 'awaiting_review' });
+    });
+
+    it('on an auto_publish channel, a release schedules every held draft', async () => {
+      const c = await withToken('auto_publish');
+      const id = await draft(c, ['scheduled']);
+      await markTokenFailed(app, c.id, 'token_invalid');
+      await holdDispatchForToken(app, c.id);
+      await markTokenOk(app, c.id);
+      await expect(releaseTokenHolds(app, c.id)).resolves.toEqual({ scheduled: 1, awaitingReview: 0 });
+      expect(await holdOf(id)).toEqual({ status: 'scheduled', hold_reason: null });
+    });
+
+    it('held → scheduled is refused while the token is failed or expired, for app and the owner', async () => {
+      const c = await withToken('auto_publish');
+      const id = await draft(c, ['scheduled']);
+      await markTokenFailed(app, c.id, 'token_invalid');
+      await holdDispatchForToken(app, c.id);
+      const release = `update channel_drafts set status = 'scheduled', hold_reason = null where id = $1`;
+      for (const client of [app, db.pool]) await expect(client.query(release, [id])).rejects.toMatchObject(CONDITION);
+      await expect(releaseTokenHolds(app, c.id)).rejects.toMatchObject(CONDITION);
+      await markTokenOk(app, c.id);
+      await db.pool.query(`update channel_tokens set expires_at = now() - interval '1 minute' where channel_id = $1`, [c.id]);
+      for (const client of [app, db.pool]) await expect(client.query(release, [id])).rejects.toMatchObject(CONDITION);
+      expect(await holdOf(id)).toEqual({ status: 'held', hold_reason: 'token' });
+      await db.pool.query(`update channel_tokens set expires_at = now() + interval '1 day' where channel_id = $1`, [c.id]);
+      await app.query(release, [id]);
+      expect(await statusOf(id)).toBe('scheduled');
+    });
+
+    it('a held draft never approved cannot be scheduled after a switch to review_first; it goes to review', async () => {
+      const c = await withToken('auto_publish');
+      const id = await draft(c, ['scheduled']);
+      await markTokenFailed(app, c.id, 'token_invalid');
+      await holdDispatchForToken(app, c.id);
+      await setReviewMode(app, { channelId: c.id, mode: 'review_first', actor: { kind: 'owner', id: OWNER }, reason: 'token trouble' });
+      await markTokenOk(app, c.id);
+      const release = `update channel_drafts set status = 'scheduled', hold_reason = null where id = $1`;
+      for (const client of [app, db.pool]) await expect(client.query(release, [id])).rejects.toMatchObject(CONDITION);
+      await expect(releaseTokenHolds(app, c.id)).resolves.toEqual({ scheduled: 0, awaitingReview: 1 });
+      expect(await holdOf(id)).toEqual({ status: 'awaiting_review', hold_reason: null });
+    });
+
+    it('held → awaiting_review is only for a review_first channel', async () => {
+      const c = await withToken('auto_publish');
+      const id = await draft(c, ['scheduled']);
+      await holdDispatchForToken(app, c.id);
+      for (const client of [app, db.pool]) {
+        await expect(client.query(`update channel_drafts set status = 'awaiting_review', hold_reason = null where id = $1`, [id])).rejects.toMatchObject(CONDITION);
+      }
+    });
+
+    it('only a token hold is released: a collision hold cannot leave, nor be relabelled token', async () => {
+      const c = await withToken('review_first');
+      const id = await draft(c);
+      await app.query(`update channel_drafts set status = 'held', hold_reason = 'collision' where id = $1`, [id]);
+      for (const client of [app, db.pool]) {
+        for (const to of ['scheduled', 'awaiting_review']) {
+          await expect(client.query(`update channel_drafts set status = $2, hold_reason = null where id = $1`, [id, to])).rejects.toMatchObject(CONDITION);
+        }
+        await expect(client.query(`update channel_drafts set hold_reason = 'token' where id = $1`, [id])).rejects.toMatchObject(KEPT);
+      }
+      await expect(releaseTokenHolds(app, c.id)).resolves.toEqual({ scheduled: 0, awaitingReview: 0 });
+      expect(await holdOf(id)).toEqual({ status: 'held', hold_reason: 'collision' });
+    });
+
+    it('a release must clear the reason', async () => {
+      const c = await withToken('auto_publish');
+      const id = await draft(c, ['scheduled']);
+      await holdDispatchForToken(app, c.id);
+      await expect(app.query(`update channel_drafts set status = 'scheduled' where id = $1`, [id])).rejects.toMatchObject(CONDITION);
+    });
+
+    it('a held draft whose slot has passed stays held', async () => {
+      const c = await withToken('auto_publish');
+      const id = (
+        await db.pool.query<{ id: string }>(
+          `with s as (insert into schedule_slots (channel_id, kind, slot_at, local_day)
+                      values ($1::uuid, 'post', date_trunc('second', now()) - interval '1 hour', current_date) returning slot_at)
+           insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status)
+           select $1::uuid, $2::uuid, 'post', s.slot_at, 'drafting' from s returning id`,
+          [c.id, c.ccv],
+        )
+      ).rows[0]!.id;
+      await app.query(`update channel_drafts set status = 'scheduled' where id = $1`, [id]);
+      await holdDispatchForToken(app, c.id);
+      await expect(releaseTokenHolds(app, c.id)).resolves.toEqual({ scheduled: 0, awaitingReview: 0 });
+      expect(await holdOf(id)).toEqual({ status: 'held', hold_reason: 'token' });
     });
   });
 });

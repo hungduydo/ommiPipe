@@ -5,6 +5,7 @@ import {
   listTokens,
   markTokenFailed,
   markTokenOk,
+  releaseTokenHolds,
   storeToken,
   TokenDecryptError,
   type SqlClient,
@@ -99,6 +100,11 @@ export async function checkTokens(deps: TokenJobDeps): Promise<TokenRunSummary> 
     }
     if (result.ok) {
       await markTokenOk(deps.db, token.channelId);
+      // A valid token again releases the drafts a token problem held, under the review rule (TL on #94).
+      const released = await releaseTokenHolds(deps.db, token.channelId);
+      if (released.scheduled + released.awaitingReview > 0) {
+        deps.log('info', 'token holds released', { channelId: token.channelId, platform: token.platform, ...released });
+      }
       summary.ok += 1;
     } else {
       await markFailed(deps, token, result.reason, summary);

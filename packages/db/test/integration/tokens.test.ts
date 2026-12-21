@@ -188,7 +188,7 @@ describe('channel tokens (nuoikenh#86)', () => {
       await expect(fetchToken(connector, channelId, [forged])).rejects.toThrow(/does not unwrap/);
     });
 
-    it('records a failed check and holds the channel\'s waiting drafts with hold_reason token', async () => {
+    it('records a failed check and holds the channel\'s scheduled drafts with hold_reason token', async () => {
       const channelId = await stored();
       const ccv = await db.pool.query<{ id: string }>(
         `with n as (select niche_id from channels where id = $1),
@@ -196,16 +196,31 @@ describe('channel tokens (nuoikenh#86)', () => {
          insert into core_content_versions (core_content_id, version, brief, policy_version) select id, 1, '{"claims": []}', 'p1' from c returning id`,
         [channelId],
       );
-      const statuses = ['approved', 'scheduled', 'published', 'awaiting_review'];
-      for (const [i, status] of statuses.entries()) {
-        await db.pool.query(
+      // A new draft starts in drafting (#94); each is walked to its state through the allowed transitions.
+      const paths = [
+        ['awaiting_review', 'scheduled'],
+        ['awaiting_review', 'scheduled'],
+        ['awaiting_review', 'scheduled', 'dispatching', 'published'],
+        ['awaiting_review'],
+      ];
+      for (const [i, path] of paths.entries()) {
+        const draft = await db.pool.query<{ id: string }>(
           // Every draft sits in a schedule slot (channel_drafts_slot_fk, nuoikenh#85).
           `with s as (insert into schedule_slots (channel_id, kind, slot_at, local_day)
                       values ($1::uuid, 'post', now() + make_interval(hours => $3::int), current_date) returning slot_at)
            insert into channel_drafts (channel_id, core_content_version_id, kind, slot_at, status)
-           select $1::uuid, $2::uuid, 'post', s.slot_at, $4::draft_status from s`,
-          [channelId, ccv.rows[0]!.id, i + 1, status],
+           select $1::uuid, $2::uuid, 'post', s.slot_at, 'drafting' from s returning id`,
+          [channelId, ccv.rows[0]!.id, i + 1],
         );
+        const id = draft.rows[0]!.id;
+        await db.pool.query(
+          `insert into draft_revisions (channel_id, draft_id, revision, body, body_sha256, created_by) values ($1, $2, 1, '{"text": "b"}', $3, 'system')`,
+          [channelId, id, randomBytes(32)],
+        );
+        for (const status of path) {
+          const approve = status === 'scheduled' ? ', approved_revision = current_revision' : '';
+          await db.pool.query(`update channel_drafts set status = $2${approve} where id = $1`, [id, status]);
+        }
       }
       await markTokenFailed(connector, channelId, 'token_invalid');
       await expect(holdDispatchForToken(connector, channelId)).resolves.toBe(2);
@@ -217,6 +232,13 @@ describe('channel tokens (nuoikenh#86)', () => {
         { status: 'published', hold_reason: null },
         { status: 'awaiting_review', hold_reason: null },
       ]);
+      // The hold is a scheduled → held transition (#94), so each held draft has its one audit row.
+      const audit = await db.pool.query(
+        `select count(*)::int as n from audit_log a join channel_drafts d on d.id::text = a.subject_id
+          where d.channel_id = $1 and a.action = 'draft.transition' and a.details->>'to' = 'held'`,
+        [channelId],
+      );
+      expect(audit.rows[0].n).toBe(2);
     });
   });
 
